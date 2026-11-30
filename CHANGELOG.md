@@ -8,6 +8,12 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ### Added
 - Radiology pack: 17 more terms and phrases (neuro, abdominal, chest report phrasing) from the project owner, merged with the first list into one deduplicated list (138 terms).
 - Test that dictates a complete chest X-ray report with spoken punctuation.
+- In-app system check (*Palīdzība → Sistēmas pārbaude*): voice or synthetic test, speed, VRAM, RAM, copyable report.
+- Step-by-step Windows test guide for non-developers (`docs/WINDOWS_TEST_GUIDE.md`).
+- Windows installer workflow also runs on pull requests labelled `build-installer`.
+
+### Changed
+- Installer wizard in English (Inno Setup has no official Latvian translation).
 
 ## [0.1.0] - 2026-11-30
 

@@ -35,22 +35,22 @@ UninstallDisplayIcon={app}\{#AppName}.exe
 PrivilegesRequired=admin
 
 [Languages]
-Name: "latvian"; MessagesFile: "compiler:Languages\Latvian.isl"
+; Inno Setup has no official Latvian translation, so the installer wizard is in English.
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Types]
-Name: "standard"; Description: "Standarta (precīzais modelis q8_0)"
-Name: "full"; Description: "Pilna (abi modeļi)"
-Name: "custom"; Description: "Pielāgota"; Flags: iscustom
+Name: "standard"; Description: "Standard / Standarta (accurate model q8_0)"
+Name: "full"; Description: "Full / Pilna (both models)"
+Name: "custom"; Description: "Custom / Pielāgota"; Flags: iscustom
 
 [Components]
-Name: "app"; Description: "Programma un whisper.cpp (GPU + CPU)"; Types: standard full custom; Flags: fixed
-Name: "q8"; Description: "Runas modelis q8_0 – precīzs (1.7 GB)"; Types: standard full
-Name: "q5"; Description: "Runas modelis q5_0 – mazāk atmiņas (1.1 GB)"; Types: full
+Name: "app"; Description: "Program and whisper.cpp engine (GPU + CPU)"; Types: standard full custom; Flags: fixed
+Name: "q8"; Description: "Speech model q8_0 - accurate (1.7 GB)"; Types: standard full
+Name: "q5"; Description: "Speech model q5_0 - less memory (1.1 GB)"; Types: full
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
-Name: "autostart"; Description: "Palaist kopā ar Windows (fonā, gatavs Ctrl+Alt+Space)"; Flags: unchecked
+Name: "autostart"; Description: "Start with Windows (in the background, ready for Ctrl+Alt+Space)"; Flags: unchecked
 
 [Files]
 Source: "{#Root}\dist\Latvian-Dictationapp\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion; Components: app
@@ -69,7 +69,7 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppName}.exe"; Tasks: deskt
 Name: "{userstartup}\{#AppName}"; Filename: "{app}\{#AppName}.exe"; Parameters: "--minimized"; Tasks: autostart
 
 [Run]
-Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Instalē Microsoft Visual C++ bibliotēkas…"; Check: NeedsVCRedist; Flags: waituntilterminated
+Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Installing Microsoft Visual C++ runtime..."; Check: NeedsVCRedist; Flags: waituntilterminated
 Filename: "{app}\{#AppName}.exe"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
 
 [Code]
@@ -85,7 +85,7 @@ begin
   Result := True;
   if (CurPageID = wpSelectComponents) and not WizardIsComponentSelected('q8') and not WizardIsComponentSelected('q5') then
   begin
-    MsgBox('Izvēlieties vismaz vienu runas modeli.', mbError, MB_OK);
+    MsgBox('Select at least one speech model.', mbError, MB_OK);
     Result := False;
   end;
 end;

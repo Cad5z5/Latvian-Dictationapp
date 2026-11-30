@@ -90,7 +90,7 @@ Rezultāts: „Plaušu lauki bez svaigām infiltratīvām izmaiņām. Sirds ēna
 | Nekas netiek atpazīts | Pārbaudiet mikrofonu *Iestatījumos*; skaļuma josla zem pogām kustas, kad runājat. |
 | Ctrl+Alt+Space nedarbojas | Iespējams, cita programma to izmanto. Nomainiet īsinājumtaustiņu *Iestatījumos*. |
 | Teksts netiek ielīmēts | Teksts vienmēr ir starpliktuvē: ielīmējiet ar Ctrl+V. |
-| Ātruma un atmiņas pārbaude | Komandrindā: `Latvian-Dictationapp --selftest` |
+| Ātruma un atmiņas pārbaude | *Palīdzība → Sistēmas pārbaude*. Rezultātu nokopējiet ar „Kopēt rezultātu”. |
 
 Žurnālfaili: `%APPDATA%\Latvian-Dictationapp\logs` (Windows) vai `~/.local/share/Latvian-Dictationapp/logs` (Ubuntu).
 

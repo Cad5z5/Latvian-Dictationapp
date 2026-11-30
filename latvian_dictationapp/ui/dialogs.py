@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import threading
+import time
 
+from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QFont, QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -207,3 +210,115 @@ class HistoryDialog(QDialog):
         lay.addLayout(row)
         if self.list.count():
             self.list.setCurrentRow(0)
+
+
+SAMPLE_TEXT = ("Plaušu lauki bez svaigām infiltratīvām izmaiņām punkts Pleiras izsvīdums netiek konstatēts "
+               "punkts Pneimotorakss netiek konstatēts punkts Secinājums kols akūtas radioloģiskas patoloģijas "
+               "pazīmes nekonstatē punkts")
+
+
+class _Bridge(QObject):
+    status = Signal(str)
+    done = Signal(bool, str)
+
+
+class SelfTestDialog(QDialog):
+    """Palīdzība → Sistēmas pārbaude: measures speed, GPU memory and RAM without a terminal."""
+
+    RECORD_SECONDS = 20
+
+    def __init__(self, ctl, parent=None) -> None:
+        super().__init__(parent)
+        self.ctl = ctl
+        self.setWindowTitle("Sistēmas pārbaude")
+        self.resize(760, 560)
+        intro = QLabel(
+            "Pārbaude ielādē runas modeli, atpazīst runu un izmēra ātrumu, videokartes atmiņu (VRAM) un "
+            "operatīvo atmiņu (RAM). Tā aizņem apmēram 1 minūti.<br><br>"
+            f"<b>Ar balsi:</b> nospiediet pogu un {self.RECORD_SECONDS} sekundes skaļi un skaidri lasiet:<br>"
+            f"<i>{SAMPLE_TEXT}</i>")
+        intro.setWordWrap(True)
+        self.voice_btn = QPushButton(f"Pārbaudīt ar manu balsi ({self.RECORD_SECONDS} s)")
+        self.quick_btn = QPushButton("Ātrā pārbaude (bez runas)")
+        self.copy_btn = QPushButton("Kopēt rezultātu")
+        self.copy_btn.setEnabled(False)
+        self.status = QLabel("")
+        self.out = QPlainTextEdit()
+        self.out.setReadOnly(True)
+        self.out.setFont(QFont("Consolas" if QGuiApplication.platformName() == "windows" else "Monospace"))
+        row = QHBoxLayout()
+        row.addWidget(self.voice_btn)
+        row.addWidget(self.quick_btn)
+        row.addStretch(1)
+        row.addWidget(self.copy_btn)
+        lay = QVBoxLayout(self)
+        lay.addWidget(intro)
+        lay.addLayout(row)
+        lay.addWidget(self.status)
+        lay.addWidget(self.out, 1)
+        self.bridge = _Bridge()
+        self.bridge.status.connect(self.status.setText)
+        self.bridge.done.connect(self._done)
+        self.voice_btn.clicked.connect(lambda: self._start(voice=True))
+        self.quick_btn.clicked.connect(lambda: self._start(voice=False))
+        self.copy_btn.clicked.connect(self._copy)
+        self._running = False
+
+    def _start(self, voice: bool) -> None:
+        if self._running:
+            return
+        self._running = True
+        self.voice_btn.setEnabled(False)
+        self.quick_btn.setEnabled(False)
+        self.copy_btn.setEnabled(False)
+        self.out.clear()
+        if self.ctl.recording:
+            self.ctl.stop()
+        # free the GPU so the measurement sees only the test engine
+        self.ctl.engine_ready = False
+        if self.ctl.engine:
+            self.ctl.engine.stop()
+        threading.Thread(target=self._work, args=(voice,), daemon=True).start()
+
+    def _work(self, voice: bool) -> None:
+        from latvian_dictationapp import selftest
+        try:
+            if voice:
+                import numpy as np
+                import sounddevice as sd
+                n = self.RECORD_SECONDS
+                rec = sd.rec(n * 16000, samplerate=16000, channels=1, dtype="int16",
+                             device=self.ctl.settings.input_device or None)
+                for left in range(n, 0, -1):
+                    self.bridge.status.emit(f"🔴 Ieraksta… lasiet tekstu skaļi ({left} s)")
+                    time.sleep(1)
+                sd.wait()
+                pcm = np.ascontiguousarray(rec[:, 0]).astype("<i2").tobytes()
+                seconds = float(n)
+            else:
+                pcm, seconds = selftest.synthetic_audio()
+            s = self.ctl.settings
+            ok, report = selftest.measure(s.model, s.use_gpu, pcm, seconds, log=self.bridge.status.emit)
+        except Exception as e:  # noqa: BLE001
+            ok, report = False, f"ERROR: {e}"
+        self.bridge.done.emit(ok, report)
+
+    def _done(self, ok: bool, report: str) -> None:
+        self._running = False
+        self.out.setPlainText(report)
+        self.status.setText("✅ Pārbaude izdevās. Nospiediet „Kopēt rezultātu”." if ok else
+                            "⚠️ Pārbaude atrada problēmu. Nospiediet „Kopēt rezultātu” un nosūtiet to.")
+        self.voice_btn.setEnabled(True)
+        self.quick_btn.setEnabled(True)
+        self.copy_btn.setEnabled(True)
+        self.ctl.start_engine()
+
+    def _copy(self) -> None:
+        QGuiApplication.clipboard().setText(self.out.toPlainText())
+        self.status.setText("Rezultāts nokopēts. Ielīmējiet to sarunā ar Ctrl+V.")
+
+    def closeEvent(self, e) -> None:  # noqa: N802
+        if self._running:
+            e.ignore()
+            return
+        super().closeEvent(e)

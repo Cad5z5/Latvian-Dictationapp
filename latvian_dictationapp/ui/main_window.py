@@ -25,7 +25,7 @@ from latvian_dictationapp import APP_NAME, __version__, config
 from latvian_dictationapp.audio import Recorder
 from latvian_dictationapp.controller import Controller
 from latvian_dictationapp.desktop import GlobalHotkey, is_wayland, send_paste
-from latvian_dictationapp.ui.dialogs import HistoryDialog, SettingsDialog, VocabularyDialog
+from latvian_dictationapp.ui.dialogs import HistoryDialog, SelfTestDialog, SettingsDialog, VocabularyDialog
 from latvian_dictationapp.ui.icons import mic_icon
 
 log = logging.getLogger(__name__)
@@ -104,6 +104,7 @@ class MainWindow(QMainWindow):
         self._act(m, "Medicīniskā vārdnīca…", self.edit_vocabulary)
         self._act(m, "Iestatījumi…", self.edit_settings)
         m = self.menuBar().addMenu("&Palīdzība")
+        self._act(m, "Sistēmas pārbaude (ātrums un atmiņa)…", self.run_selftest)
         self._act(m, "Par programmu", self.about)
         self._act(self, "", self.copy_text, "Ctrl+Shift+C")
         self._act(self, "", self.insert_text, "Ctrl+Return")
@@ -275,6 +276,9 @@ class MainWindow(QMainWindow):
                 if self.ctl.recording:
                     self.ctl.stop()
                 self.ctl.start_engine()
+
+    def run_selftest(self) -> None:
+        SelfTestDialog(self.ctl, self).exec()
 
     def show_history(self) -> None:
         HistoryDialog(self.ctl.journal.history(), self).exec()

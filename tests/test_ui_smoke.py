@@ -39,3 +39,39 @@ def test_window_flow(tmp_path, monkeypatch):
     assert win.editor.toPlainText() == ""
     assert ctl.journal.history()[0][1].endswith("Secinājums: norma")
     win.quit()
+
+
+def test_selftest_dialog_quick_run(tmp_path, monkeypatch):
+    """Runs the in-app system check against a real whisper-server if one is configured."""
+    server, model = os.environ.get("LVDICT_TEST_SERVER"), os.environ.get("LVDICT_TEST_MODEL")
+    if not (server and model):
+        pytest.skip("LVDICT_TEST_SERVER/MODEL not set")
+    import shutil
+    import time
+
+    home = tmp_path / "home"
+    (home / "models").mkdir(parents=True)
+    shutil.copy(model, home / "models" / "ggml-model-q8_0.bin")
+    monkeypatch.setenv("LVDICT_HOME", str(home))
+    monkeypatch.setenv("LVDICT_USER_DIR", str(tmp_path / "user"))
+    monkeypatch.setenv("LVDICT_WHISPER_SERVER", server)
+    from PySide6.QtWidgets import QApplication
+
+    from latvian_dictationapp import config
+    from latvian_dictationapp.controller import Controller
+    from latvian_dictationapp.ui.dialogs import SelfTestDialog
+
+    app = QApplication.instance() or QApplication([])
+    ctl = Controller(config.Settings())
+    d = SelfTestDialog(ctl)
+    d._start(voice=False)
+    deadline = time.time() + 60
+    while d._running and time.time() < deadline:
+        app.processEvents()
+        time.sleep(0.05)
+    report = d.out.toPlainText()
+    assert "RESULT : PASS" in report, report
+    assert d.copy_btn.isEnabled()
+    d._copy()
+    assert QApplication.clipboard().text() == report or QApplication.platformName() == "offscreen"
+    ctl.shutdown()

@@ -51,6 +51,11 @@ export LVDICT_TEST_MODEL=/path/to/whisper.cpp/models/for-tests-ggml-tiny.bin
 
 ## Self-test on a real machine
 
+In the app: *Palīdzība → Sistēmas pārbaude* (records 20 s of the user's voice or uses synthetic audio, shows a
+copyable report). Step-by-step for non-developers: [WINDOWS_TEST_GUIDE.md](WINDOWS_TEST_GUIDE.md).
+
+From a terminal:
+
 ```bash
 Latvian-Dictationapp --selftest                 # synthetic audio, current settings
 Latvian-Dictationapp --selftest recording.wav   # 16 kHz mono WAV of real dictation
@@ -77,8 +82,8 @@ whisper.cpp v1.9.2 CUDA build and VC++ runtime (`scripts/fetch_assets.py`), Inno
 Output in `dist/`: `Latvian-Dictationapp-<version>-setup.exe` plus `...-setup-1.bin`. The installer is over
 2 GB, so Inno Setup splits it; keep both files in the same folder. The installer works without internet.
 
-Alternatively run the **Windows installer** GitHub Actions workflow (Actions tab, "Run workflow"), or push a
-tag `v*`, which also attaches the installer to a GitHub Release.
+Alternatively run the **Windows installer** GitHub Actions workflow (Actions tab, "Run workflow"), add the label
+`build-installer` to a pull request, or push a tag `v*`, which also attaches the installer to a GitHub Release.
 
 ## Ubuntu 22.04 / 24.04
 

@@ -24,7 +24,10 @@ Set-Location $root
 $version = (Select-String -Path "latvian_dictationapp\__init__.py" -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
 Write-Host "== Latvian-Dictationapp $version =="
 
-if (-not (Test-Path ".venv-build")) { py -3.12 -m venv .venv-build }
+if (-not (Test-Path ".venv-build")) {
+  if (Get-Command py -ErrorAction SilentlyContinue) { py -3.12 -m venv .venv-build } else { python -m venv .venv-build }
+  if ($LASTEXITCODE -ne 0) { throw "could not create the Python 3.12 virtual environment" }
+}
 $py = Join-Path $root ".venv-build\Scripts\python.exe"
 & $py -m pip install --upgrade pip
 & $py -m pip install -r requirements-dev.txt

@@ -1,8 +1,11 @@
 name: Windows installer
 
-# Manual or on version tags only: the build downloads ~2.3 GB (model + CUDA libraries)
-# and Windows runner minutes count double on private repositories.
+# Runs manually, on version tags, or on a pull request labelled "build-installer".
+# Not on every push: the build downloads ~2.3 GB (model + CUDA libraries) and Windows
+# runner minutes count double on private repositories.
 on:
+  pull_request:
+    types: [labeled, synchronize]
   workflow_dispatch:
     inputs:
       with_q5:
@@ -17,6 +20,7 @@ permissions:
 
 jobs:
   installer:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'build-installer')
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
