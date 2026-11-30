@@ -66,7 +66,7 @@ Source: "{#Root}\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Components: app
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppName}.exe"
 Name: "{group}\{cm:UninstallProgram,{#AppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppName}.exe"; Tasks: desktopicon
-Name: "{userstartup}\{#AppName}"; Filename: "{app}\{#AppName}.exe"; Parameters: "--minimized"; Tasks: autostart
+Name: "{autostartup}\{#AppName}"; Filename: "{app}\{#AppName}.exe"; Parameters: "--minimized"; Tasks: autostart
 
 [Run]
 Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Installing Microsoft Visual C++ runtime..."; Check: NeedsVCRedist; Flags: waituntilterminated

@@ -28,6 +28,8 @@ HF_REPO = "AiLab-IMCS-UL/whisper-large-v3-lv-late-cv19"
 # Pinned to the model revision this app was built and tested against.
 HF_REVISION = "94d86513ea085c962af2bd689dd7d1122496e16d"
 MODELS = {"q8_0": "ggml-model-q8_0.bin", "q5_0": "ggml-model-q5_0.bin"}
+# Checked on first download (CI build of 2026-11-30); a mismatch stops the build.
+MODEL_SHA256 = {"q8_0": "07f42f9860e00f0cf7f6c773c6aac9e8199fee3419965664d60f0be25e7f0d8d"}
 WHISPER_ZIPS = {
     "windows-cuda": "whisper-cublas-12.4.0-bin-x64.zip",  # CUDA 12.4 incl. runtime DLLs + CPU backends
     "windows-cpu": "whisper-bin-x64.zip",
@@ -83,7 +85,10 @@ def main() -> int:
         name = MODELS[q]
         print(f"model {q}:")
         download(f"https://huggingface.co/{HF_REPO}/resolve/{HF_REVISION}/{name}", dest / "models" / name)
-        print(f"  sha256 {sha256(dest / 'models' / name)}")
+        digest = sha256(dest / "models" / name)
+        print(f"  sha256 {digest}")
+        if q in MODEL_SHA256 and digest != MODEL_SHA256[q]:
+            raise SystemExit(f"checksum mismatch for {name}: expected {MODEL_SHA256[q]}")
 
     if a.whisper:
         z = WHISPER_ZIPS[a.whisper]
