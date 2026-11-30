@@ -125,8 +125,6 @@ kreisās plaušas augšējās daivas konsolidācija
 mediastinālie limfmezgli nav palielināti
 bez akūtas intratorakālas patoloģijas pazīmēm
 bez akūtas radioloģiskas patoloģijas pazīmēm
-
-# Added 2026-11-30 (second list from the project owner)
 matstikla
 matstiklains
 aizēnojums
