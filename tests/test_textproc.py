@@ -93,3 +93,23 @@ def test_packs_merge_personal_first(tmp_path):
     v = load_vocabularies([mine, DATA / "vocab" / "radiology_lv.txt"])
     assert v[0] == (True, "mans termins")
     assert sum(1 for _, t in v if t == "šķembains lūzums") == 1
+
+
+def test_full_chest_xray_report(tp):
+    """Example report from the project owner, dictated with spoken punctuation."""
+    t = tp.apply("plaušu lauki bez svaigām infiltratīvām izmaiņām punkts pleiras izsvīdums netiek konstatēts punkts")
+    t = tp.apply("pneimotorakss netiek konstatēts punkts", t)
+    t = tp.apply("secinājums kols akūtas radioloģiskas patoloģijas pazīmes nekonstatē punkts jauna rindkopa", t)
+    t = tp.apply("bez būtiskas dinamikas salīdzinājumā ar iepriekšējo izmeklējumu punkts jauna rindkopa", t)
+    t = tp.apply("radioloģiska aina stabila punkts", t)
+    assert t == ("Plaušu lauki bez svaigām infiltratīvām izmaiņām. Pleiras izsvīdums netiek konstatēts. "
+                 "Pneimotorakss netiek konstatēts. Secinājums: akūtas radioloģiskas patoloģijas pazīmes nekonstatē."
+                 "\n\nBez būtiskas dinamikas salīdzinājumā ar iepriekšējo izmeklējumu.\n\nRadioloģiska aina stabila.")
+
+
+def test_model_capitals_and_missing_diacritics_in_report(tp):
+    # Whisper output with its own punctuation and capitals, some diacritics lost
+    t = tp.apply("Encefalomalacija, periventrikulars. Punkts. Glioze. Hidronefroze nav. Punkts.")
+    assert t == "Encefalomalācija periventrikulārs. Glioze hidronefroze nav."
+    # restoration needs the exact word form: other inflections are left as recognized
+    assert tp.apply("periventrikulara") == "Periventrikulara"

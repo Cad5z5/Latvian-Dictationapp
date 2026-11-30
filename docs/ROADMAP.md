@@ -21,6 +21,8 @@ Status legend: ✅ done · 🔄 in progress · ⏳ planned
 - Collect a small test set of real (anonymized) radiology dictations with reference text; WER script
 - Tune the prompt budget and starred terms per pack using that test set
 - Numbers and units: "trīs komats pieci centimetri" → "3,5 cm"; vertebra levels "L četri L pieci" → "L4-L5"
+- Inflection-aware diacritic restoration (today only the exact vocabulary word form is restored,
+  e.g. "periventrikulārs" but not "periventrikulāra")
 - Optional report templates (e.g. chest X-ray normal findings) inserted by voice command
 
 ## M3. Usability (v0.3) ⏳

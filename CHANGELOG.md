@@ -5,6 +5,10 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
+### Added
+- Radiology pack: 17 more terms and phrases (neuro, abdominal, chest report phrasing) from the project owner.
+- Test that dictates a complete chest X-ray report with spoken punctuation.
+
 ## [0.1.0] - 2026-11-30
 
 First working version.
