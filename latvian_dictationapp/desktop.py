@@ -53,6 +53,56 @@ class GlobalHotkey:
             self._listener = None
 
 
+class PushToTalk:
+    """Hold a key (e.g. F8 or a USB foot pedal mapped to a key) to dictate; release to stop."""
+
+    def __init__(self, key: str, on_down: Callable[[], None], on_up: Callable[[], None]) -> None:
+        self.key = key
+        self.on_down, self.on_up = on_down, on_up
+        self._listener = None
+        self._held = False
+        self.error = ""
+
+    def start(self) -> bool:
+        if not self.key or is_wayland():
+            self.error = "disabled" if not self.key else "Wayland: push-to-talk is not available"
+            return False
+        try:
+            from pynput import keyboard
+            target = keyboard.HotKey.parse(self.key)
+            if len(target) != 1:
+                self.error = "push-to-talk needs a single key, e.g. <f8>"
+                return False
+            target = target[0]
+
+            def norm(k):  # noqa: ANN001, ANN202
+                return self._listener.canonical(k) if self._listener else k
+
+            def press(k):  # noqa: ANN001, ANN202
+                if norm(k) == target and not self._held:
+                    self._held = True
+                    self.on_down()
+
+            def release(k):  # noqa: ANN001, ANN202
+                if norm(k) == target and self._held:
+                    self._held = False
+                    self.on_up()
+
+            self._listener = keyboard.Listener(on_press=press, on_release=release)
+            self._listener.daemon = True
+            self._listener.start()
+            return True
+        except Exception as e:  # noqa: BLE001
+            self.error = str(e)
+            log.warning("push-to-talk unavailable: %s", e)
+            return False
+
+    def stop(self) -> None:
+        if self._listener:
+            self._listener.stop()
+            self._listener = None
+
+
 def send_paste() -> bool:
     """Send Ctrl+V to the focused window. Returns False if it could not be sent."""
     if is_wayland():

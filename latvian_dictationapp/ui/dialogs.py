@@ -70,10 +70,17 @@ class SettingsDialog(QDialog):
         self.commands = QCheckBox("Balss komandas ieslēgtas")
         self.commands.setChecked(settings.voice_commands)
         form.addRow("", self.commands)
+        self.numbers = QCheckBox("Skaitļus un mērvienības rakstīt ciparos („trīs komats pieci centimetri” → „3,5 cm”)")
+        self.numbers.setChecked(settings.numbers_to_digits)
+        form.addRow("", self.numbers)
 
         self.hotkey = QLineEdit(settings.hotkey)
         self.hotkey.setToolTip("pynput formāts, piem. <ctrl>+<alt>+<space> vai <f9>")
         form.addRow("Globālais īsinājumtaustiņš:", self.hotkey)
+        self.ptt = QLineEdit(settings.push_to_talk_key)
+        self.ptt.setPlaceholderText("izslēgts; piem. <f8> vai kājas pedālis")
+        self.ptt.setToolTip("Turiet taustiņu nospiestu, lai diktētu; atlaižot teksts tiek ievietots.")
+        form.addRow("Runāt, turot taustiņu:", self.ptt)
         note = QLabel("Piezīme: latviešu tastatūrā Ctrl+Alt = AltGr. Ja AltGr+atstarpe traucē, izvēlieties, "
                       "piem., <f9>. Izmaiņas stāsies spēkā pēc restartēšanas.")
         note.setWordWrap(True)
@@ -115,27 +122,29 @@ class SettingsDialog(QDialog):
         s.use_gpu = self.gpu.isChecked()
         s.threads = self.threads.value()
         s.input_device = self.mic.currentData()
-        rules_old = (s.punctuation_mode, s.voice_commands, list(s.vocab_packs))
+        rules_old = (s.punctuation_mode, s.voice_commands, list(s.vocab_packs), s.numbers_to_digits)
+        s.numbers_to_digits = self.numbers.isChecked()
         s.punctuation_mode = self.punct.currentData()
         s.voice_commands = self.commands.isChecked()
         s.vocab_packs = [n for n, cb in self.packs if cb.isChecked()]
         s.hotkey = self.hotkey.text().strip() or s.hotkey
+        s.push_to_talk_key = self.ptt.text().strip()
         s.insert_on_hotkey_stop = self.insert.isChecked()
         s.restore_clipboard = self.restore.isChecked()
         s.silence_ms = self.silence.value()
         s.save()
         return old != (s.model, s.use_gpu, s.threads), rules_old != (s.punctuation_mode, s.voice_commands,
-                                                                       s.vocab_packs)
+                                                                       s.vocab_packs, s.numbers_to_digits)
 
 
 class VocabularyDialog(QDialog):
     """Edit the medical vocabulary and the correction table."""
 
-    def __init__(self, vocab_path, corr_path, cmd_path, parent=None) -> None:
+    def __init__(self, vocab_path, corr_path, cmd_path, templates_path=None, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Medicīniskā vārdnīca")
         self.resize(720, 640)
-        self.paths = (vocab_path, corr_path)
+        self.paths = (vocab_path, corr_path, templates_path)
         mono = QFont("Consolas" if QGuiApplication.platformName() == "windows" else "Monospace")
         tabs = QTabWidget()
 
@@ -155,6 +164,19 @@ class VocabularyDialog(QDialog):
         l2.addWidget(QLabel("Formāts:  nepareizi => pareizi   (piem.  medi astinums => mediastinums)"))
         l2.addWidget(self.corr)
         tabs.addTab(w2, "Labojumi")
+
+        self.tpl = None
+        if templates_path is not None:
+            self.tpl = QPlainTextEdit(templates_path.read_text(encoding="utf-8") if templates_path.exists() else "")
+            self.tpl.setFont(mono)
+            w3 = QWidget()
+            l3 = QVBoxLayout(w3)
+            hint = QLabel("Katra veidne sākas ar rindu „## frāze”. Kad diktējot pasakāt šo frāzi "
+                          "(piem., „veidne krūškurvis norma”), tiek ievietots zem tās esošais teksts.")
+            hint.setWordWrap(True)
+            l3.addWidget(hint)
+            l3.addWidget(self.tpl)
+            tabs.addTab(w3, "Veidnes")
 
         cmds = QPlainTextEdit()
         cmds.setReadOnly(True)
@@ -177,6 +199,8 @@ class VocabularyDialog(QDialog):
     def _save(self) -> None:
         self.paths[0].write_text(self.vocab.toPlainText(), encoding="utf-8")
         self.paths[1].write_text(self.corr.toPlainText(), encoding="utf-8")
+        if self.tpl is not None:
+            self.paths[2].write_text(self.tpl.toPlainText(), encoding="utf-8")
         self.accept()
 
 

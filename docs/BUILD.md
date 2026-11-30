@@ -66,6 +66,17 @@ It prints the device (GPU name or CPU), load time, real-time factor, recognized 
 and checks them against 6 GB / 12 GB. Exit code 0 means within limits. Convert a recording with
 `ffmpeg -i in.m4a -ar 16000 -ac 1 out.wav`.
 
+## Accuracy evaluation
+
+Put test recordings in a folder as pairs `case.wav` (16 kHz mono) + `case.txt` (reference report text), then:
+
+```bash
+Latvian-Dictationapp --evaluate path/to/folder --out report.md
+```
+
+It prints WER, CER (sensitive to diacritics) and how many vocabulary terms in the reference were recognized.
+Never commit real patient recordings.
+
 ## Windows 11 installer
 
 On a Windows build PC with internet, Python 3.12 and [Inno Setup 6](https://jrsoftware.org/isinfo.php):

@@ -32,12 +32,14 @@ flowchart LR
 |---|---|
 | `engine.py` | Starts `whisper-server` on a random localhost port, waits for `/health`, detects whether a GPU backend is active (from the log), falls back to `--no-gpu` if the GPU start fails, restarts the server once if it crashes mid-request, sends chunks to `/inference`. On Windows the server is put in a Job Object (killed with the app); on Linux it gets `PR_SET_PDEATHSIG`. |
 | `audio.py` | `Recorder`: 16 kHz mono capture. `Segmenter`: energy-based voice activity detection with an adaptive noise floor; ends a chunk after a 700 ms pause, splits speech longer than 25 s at the quietest point, keeps 300 ms pre-roll. |
-| `textproc.py` | Pure-Python text pipeline (no Qt): hallucination filter, user corrections table, diacritic restoration from the vocabulary, spoken punctuation and edit commands, spacing and capitalization, Whisper prompt construction. |
+| `textproc.py` | Pure-Python text pipeline (no Qt): hallucination filter, user corrections table, diacritic restoration from the vocabulary, numbers, spoken punctuation, edit commands and templates, spacing and capitalization, Whisper prompt construction. |
+| `numbers_lv.py` | Latvian number words and units to report notation ("3,5 cm", "L4-L5"); runs before voice commands so "komats" between numbers is a decimal comma. |
 | `journal.py` | SQLite (WAL) session log: editor text every 2 s, chunk audio before recognition, chunk results. Unfinished sessions are offered for recovery at start; audio is deleted as soon as it is recognized. |
 | `controller.py` | Owns the engine, recorder, journal and text processor; runs the transcriber thread; exposes Qt signals to the UI. |
-| `desktop.py` | Global hotkey (pynput) and Ctrl+V injection; Wayland fallbacks (`wtype`, `ydotool`, clipboard only). |
+| `desktop.py` | Global hotkey and push-to-talk (pynput) and Ctrl+V injection; Wayland fallbacks (`wtype`, `ydotool`, clipboard only). |
 | `ui/` | Main window, tray icon, settings, vocabulary editor, history. Latvian UI. |
 | `selftest.py` | Headless benchmark: load time, real-time factor, peak VRAM (nvidia-smi) and RAM (psutil) against the limits. |
+| `evaluate.py` | `--evaluate`: WER, CER and term recall on a folder of test recordings. |
 | `main.py` | Entry point, single instance via `QLocalServer`, `--toggle`, `--selftest`, `--minimized`. |
 
 ## Key decisions

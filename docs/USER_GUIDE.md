@@ -55,6 +55,33 @@ Pēc noklusējuma pieturzīmes liek tikai jūsu komandas. To var mainīt *Iestat
 Piemērs. Sakiet: *„plaušu lauki bez svaigām infiltratīvām izmaiņām punkts sirds ēna normas robežās punkts”*.
 Rezultāts: „Plaušu lauki bez svaigām infiltratīvām izmaiņām. Sirds ēna normas robežās.”
 
+## Skaitļi un mērvienības
+
+Skaitļus ar mērvienībām programma raksta ciparos:
+
+| Sakiet | Rezultāts |
+|---|---|
+| trīs komats pieci centimetri | 3,5 cm |
+| trīs reiz divi milimetri | 3 x 2 mm |
+| divi līdz trīs centimetri | 2–3 cm |
+| divdesmit pieci procenti | 25 % |
+| L četri L pieci | L4-L5 |
+| Th divpadsmit | Th12 |
+
+Skaitlis starp diviem skaitļiem pateiktais „komats” ir decimālkomats. Mazi skaitļi bez mērvienības paliek vārdos
+(„divi mezgli”). To var izslēgt *Iestatījumos*.
+
+## Veidnes
+
+Sakiet, piemēram, **„veidne krūškurvis norma”**, un tiek ievietots viss normas atradnes teksts.
+Veidnes var rediģēt un pievienot: *Rīki → Medicīniskā vārdnīca → Veidnes*. Katra veidne sākas ar rindu
+`## frāze`, zem tās ir ievietojamais teksts.
+
+## Runāt, turot taustiņu (vai kājas pedāli)
+
+*Iestatījumos* laukā „Runāt, turot taustiņu” ierakstiet, piem., `<f8>`. Turiet F8 nospiestu un runājiet;
+atlaižot teksts tiek ievietots aktīvajā programmā. USB kājas pedāļi parasti darbojas kā šāds taustiņš.
+
 ## Medicīniskā vārdnīca
 
 *Rīki → Medicīniskā vārdnīca*:

@@ -4,6 +4,8 @@
   Latvian-Dictationapp --toggle     start/stop dictation in the running app (for desktop shortcuts)
   Latvian-Dictationapp --selftest [file.wav] [--q5] [--cpu]
                                     measure speed, VRAM and RAM without the UI
+  Latvian-Dictationapp --evaluate FOLDER [--out report.md]
+                                    word error rate on test recordings (case.wav + case.txt)
 """
 from __future__ import annotations
 
@@ -33,6 +35,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{APP_NAME} {__version__}")
         return 0
     _setup_logging()
+    if "--evaluate" in argv:
+        from latvian_dictationapp.evaluate import run as evaluate
+        return evaluate([a for a in argv if a != "--evaluate"])
     if "--selftest" in argv:
         from latvian_dictationapp.selftest import run
         return run([a for a in argv if a != "--selftest"])

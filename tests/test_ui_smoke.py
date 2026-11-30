@@ -75,3 +75,21 @@ def test_selftest_dialog_quick_run(tmp_path, monkeypatch):
     d._copy()
     assert QApplication.clipboard().text() == report or QApplication.platformName() == "offscreen"
     ctl.shutdown()
+
+
+def test_vocabulary_dialog_saves_templates(tmp_path, monkeypatch):
+    monkeypatch.setenv("LVDICT_USER_DIR", str(tmp_path))
+    from PySide6.QtWidgets import QApplication
+
+    from latvian_dictationapp import config
+    from latvian_dictationapp.controller import Controller
+    from latvian_dictationapp.ui.dialogs import VocabularyDialog
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    ctl = Controller(config.Settings())
+    d = VocabularyDialog(ctl.vocab_path, ctl.corr_path, ctl.cmd_path, ctl.templates_path)
+    d.tpl.setPlainText("## veidne tests\nTesta teksts.\n")
+    d._save()
+    ctl.reload_text_rules()
+    assert ctl.proc.apply("veidne tests") == "Testa teksts."
+    ctl.shutdown()

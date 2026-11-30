@@ -113,3 +113,16 @@ def test_model_capitals_and_missing_diacritics_in_report(tp):
     assert t == "Encefalomalācija periventrikulārs. Glioze hidronefroze nav."
     # restoration needs the exact word form: other inflections are left as recognized
     assert tp.apply("periventrikulara") == "Periventrikulara"
+
+
+def test_templates_by_voice():
+    from latvian_dictationapp.textproc import load_templates
+    tpl = load_templates(DATA / "templates_lv.txt")
+    assert "veidne krūškurvis norma" in tpl
+    tp = TextProcessor.from_files(DATA / "voice_commands_lv.json", None, DATA / "vocab" / "radiology_lv.txt",
+                                  DATA / "templates_lv.txt")
+    t = tp.apply("Krūškurvja rentgenogramma kols jauna rindiņa veidne krūškurvis norma")
+    assert t.startswith("Krūškurvja rentgenogramma:\nPlaušu lauki bez svaigām infiltratīvām izmaiņām.")
+    assert t.endswith("Secinājums: akūtas radioloģiskas patoloģijas pazīmes nekonstatē.")
+    t = tp.apply("jauna rindkopa Veidne, bez dinamikas.", t)
+    assert t.endswith("\n\nBez būtiskas dinamikas salīdzinājumā ar iepriekšējo izmeklējumu. Radioloģiska aina stabila.")

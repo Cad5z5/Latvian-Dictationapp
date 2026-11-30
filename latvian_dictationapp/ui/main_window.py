@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 from latvian_dictationapp import APP_NAME, __version__, config
 from latvian_dictationapp.audio import Recorder
 from latvian_dictationapp.controller import Controller
-from latvian_dictationapp.desktop import GlobalHotkey, is_wayland, send_paste
+from latvian_dictationapp.desktop import GlobalHotkey, PushToTalk, is_wayland, send_paste
 from latvian_dictationapp.ui.dialogs import HistoryDialog, SelfTestDialog, SettingsDialog, VocabularyDialog
 from latvian_dictationapp.ui.icons import mic_icon
 
@@ -33,6 +33,8 @@ log = logging.getLogger(__name__)
 
 class MainWindow(QMainWindow):
     hotkey_pressed = Signal()
+    ptt_down = Signal()
+    ptt_up = Signal()
 
     def __init__(self, ctl: Controller) -> None:
         super().__init__()
@@ -139,6 +141,11 @@ class MainWindow(QMainWindow):
         self.hotkey = GlobalHotkey(self.s.hotkey, self.hotkey_pressed.emit)
         if not self.hotkey.start():
             log.info("hotkey: %s", self.hotkey.error)
+        self.ptt_down.connect(self._on_ptt_down)
+        self.ptt_up.connect(self._on_ptt_up)
+        self.ptt = PushToTalk(self.s.push_to_talk_key, self.ptt_down.emit, self.ptt_up.emit)
+        if self.s.push_to_talk_key and not self.ptt.start():
+            log.info("push-to-talk: %s", self.ptt.error)
         if self.s.window_geometry:
             self.restoreGeometry(QByteArray.fromBase64(self.s.window_geometry.encode()))
 
@@ -247,6 +254,14 @@ class MainWindow(QMainWindow):
                 self.tray.showMessage(APP_NAME, "Ieraksta… (Ctrl+Alt+Space – apturēt)",
                                       QSystemTrayIcon.Information, 1500)
 
+    def _on_ptt_down(self) -> None:
+        if not self.ctl.recording:
+            self.ctl.start(external=not self.isActiveWindow())
+
+    def _on_ptt_up(self) -> None:
+        if self.ctl.recording:
+            self.ctl.stop()
+
     def toggle_from_cli(self) -> None:
         self._on_hotkey()
 
@@ -256,7 +271,8 @@ class MainWindow(QMainWindow):
 
     # ---------------------------------------------------------- dialogs
     def edit_vocabulary(self) -> None:
-        d = VocabularyDialog(self.ctl.vocab_path, self.ctl.corr_path, self.ctl.cmd_path, self)
+        d = VocabularyDialog(self.ctl.vocab_path, self.ctl.corr_path, self.ctl.cmd_path,
+                             self.ctl.templates_path, self)
         if d.exec():
             self.ctl.reload_text_rules()
             self.statusBar().showMessage("Vārdnīca saglabāta.", 3000)
@@ -341,6 +357,7 @@ class MainWindow(QMainWindow):
         self.s.window_geometry = bytes(self.saveGeometry().toBase64()).decode()
         self.s.save()
         self.hotkey.stop()
+        self.ptt.stop()
         self.ctl.shutdown()
         if self.tray:
             self.tray.hide()

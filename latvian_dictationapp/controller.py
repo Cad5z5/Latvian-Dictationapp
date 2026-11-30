@@ -54,6 +54,7 @@ class Controller(QObject):
         self.vocab_path = config.user_file("medical_terms_lv.txt")
         self.corr_path = config.user_file("corrections_lv.txt")
         self.cmd_path = config.user_file("voice_commands_lv.json")
+        self.templates_path = config.user_file("templates_lv.txt")
         self.reload_text_rules()
 
         self.text = ""            # whole editor text
@@ -88,8 +89,9 @@ class Controller(QObject):
         files = [self.vocab_path] + [packs[n] for n in self.settings.vocab_packs if n in packs]
         self.vocab = load_vocabularies(files)
         self.proc = TextProcessor.from_files(
-            self.cmd_path, self.corr_path, files,
-            punctuation_mode=self.settings.punctuation_mode, commands_enabled=self.settings.voice_commands)
+            self.cmd_path, self.corr_path, files, self.templates_path,
+            punctuation_mode=self.settings.punctuation_mode, commands_enabled=self.settings.voice_commands,
+            numbers_to_digits=self.settings.numbers_to_digits)
 
     # ---------------------------------------------------------------- engine
     def start_engine(self) -> None:

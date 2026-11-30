@@ -11,6 +11,10 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - In-app system check (*Palīdzība → Sistēmas pārbaude*): voice or synthetic test, speed, VRAM, RAM, copyable report.
 - Step-by-step Windows test guide for non-developers (`docs/WINDOWS_TEST_GUIDE.md`).
 - Windows installer workflow also runs on pull requests labelled `build-installer`.
+- Numbers and units to digits ("trīs komats pieci centimetri" → "3,5 cm", "L četri L pieci" → "L4-L5"), setting to turn it off.
+- Report templates by voice ("veidne krūškurvis norma"), editable in *Medicīniskā vārdnīca → Veidnes*.
+- Push-to-talk: hold a key or a foot pedal to dictate.
+- `--evaluate FOLDER`: WER, CER and vocabulary-term recall on test recordings.
 
 ### Changed
 - Installer wizard in English (Inno Setup has no official Latvian translation).

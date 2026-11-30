@@ -19,13 +19,15 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from latvian_dictationapp.numbers_lv import normalize_numbers
+
 # Latvian letters with diacritics and their plain forms.
 _LV_STRIP = str.maketrans("āčēģīķļņšūžĀČĒĢĪĶĻŅŠŪŽ", "acegiklnsuzACEGIKLNSUZ")
 
 # A "word" is letters/digits, optionally joined by inner hyphens, or a number
 # with a decimal separator (3.5 / 3,5). Everything else that is not space is
 # punctuation produced by the model.
-_TOKEN_RE = re.compile(r"\d+(?:[.,]\d+)+|[^\W_]+(?:-[^\W_]+)*|[^\w\s]", re.UNICODE)
+_TOKEN_RE = re.compile(r"\d+(?:[.,–]\d+)+|[^\W_]+(?:-[^\W_]+)*|[^\w\s]", re.UNICODE)
 
 # Phrases Whisper is known to invent on silence or noise (Latvian + English).
 DEFAULT_HALLUCINATIONS = [
@@ -43,6 +45,7 @@ DEFAULT_HALLUCINATIONS = [
 ]
 
 SENTENCE_END = (".", "?", "!")
+UNIT_SYMBOLS = {"%", "°"}
 
 # kinds of inserted punctuation
 PUNCT, OPEN, CLOSE, JOINER, DASH, NEWLINE = "punct", "open", "close", "joiner", "dash", "newline"
@@ -86,6 +89,8 @@ class TextProcessor:
     # "auto":   keep the model's punctuation as well
     punctuation_mode: str = "spoken"
     commands_enabled: bool = True
+    numbers_to_digits: bool = True
+    templates: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self._history: list[str] = []
@@ -98,6 +103,9 @@ class TextProcessor:
             self._commands[self._key(phrase)] = ("cmd", symbol)
         for phrase, action in self.actions.items():
             self._commands[self._key(phrase)] = ("action", action.lstrip("@"))
+        for phrase, body in self.templates.items():
+            if self._key(phrase):
+                self._commands[self._key(phrase)] = ("template", body)
         self._max_cmd = max((len(k) for k in self._commands), default=0)
 
         self._corr = []
@@ -130,7 +138,8 @@ class TextProcessor:
 
     @classmethod
     def from_files(cls, commands_json: Path | None, corrections_txt: Path | None,
-                   vocabulary_txt: Path | list[Path] | None, **kw) -> TextProcessor:
+                   vocabulary_txt: Path | list[Path] | None, templates_txt: Path | None = None,
+                   **kw) -> TextProcessor:
         punct, actions = {}, {}
         if commands_json and Path(commands_json).exists():
             data = json.loads(Path(commands_json).read_text(encoding="utf-8"))
@@ -138,7 +147,8 @@ class TextProcessor:
             actions = data.get("actions", {})
         return cls(punctuation=punct, actions=actions,
                    corrections=load_corrections(corrections_txt),
-                   vocabulary=[t for _, t in load_vocabularies(vocabulary_txt)], **kw)
+                   vocabulary=[t for _, t in load_vocabularies(vocabulary_txt)],
+                   templates=load_templates(templates_txt), **kw)
 
     # -------------------------------------------------------------- pipeline
     def is_hallucination(self, raw: str) -> bool:
@@ -189,15 +199,17 @@ class TextProcessor:
                     if hit:
                         kind, val = hit
                         # drop model punctuation directly before the command
-                        while out and out[-1].kind == "auto":
+                        while out and out[-1].kind == "auto" and out[-1].text not in UNIT_SYMBOLS:
                             out.pop()
                         if kind == "cmd":
                             out.append(Token("cmd", val, _kind_for(val)))
+                        elif kind == "template":
+                            out.append(Token("template", val))
                         else:
                             out.append(Token("action", "", val))
                         i = idx[n - 1] + 1
                         # and directly after it
-                        while i < len(raw) and raw[i].kind == "auto":
+                        while i < len(raw) and raw[i].kind == "auto" and raw[i].text not in UNIT_SYMBOLS:
                             i += 1
                         matched = True
                         break
@@ -212,13 +224,25 @@ class TextProcessor:
         if self.is_hallucination(raw):
             return text
         before = text
-        tokens = self.tokenize(self.correct(raw.strip()))
+        text_in = self.correct(raw.strip())
+        if self.numbers_to_digits:
+            text_in = normalize_numbers(text_in)
+        tokens = self.tokenize(text_in)
         result = text
         cap_next = self._at_sentence_start(result, capitalize_start)
         for tok in tokens:
             if tok.kind == "action":
                 result = self._action(tok.sub, result)
                 cap_next = self._at_sentence_start(result, capitalize_start)
+                continue
+            if tok.kind == "template":
+                result = self._insert_block(result, tok.text)
+                cap_next = self._at_sentence_start(result, True)
+                continue
+            if tok.kind == "auto" and tok.text in UNIT_SYMBOLS:
+                t = result.rstrip(" ")
+                result = t + tok.text if tok.text == "°" else t + " " + tok.text
+                cap_next = False
                 continue
             if tok.kind == "auto":
                 if self.punctuation_mode != "auto":
@@ -264,6 +288,13 @@ class TextProcessor:
                 return text + " " + word
             return text + word
         return text + " " + word
+
+    @staticmethod
+    def _insert_block(text: str, block: str) -> str:
+        block = block.strip("\n")
+        if not text or text.endswith(("\n", " ")):
+            return text + block
+        return text + " " + block
 
     def _punct(self, text: str, sym: str, kind: str, cap_next: bool) -> tuple[str, bool]:
         if kind == NEWLINE:
@@ -345,6 +376,26 @@ def load_vocabularies(paths: Path | list[Path] | None) -> list[tuple[bool, str]]
             if term.lower() not in seen:
                 seen.add(term.lower())
                 out.append((star, term))
+    return out
+
+
+def load_templates(path: Path | None) -> dict[str, str]:
+    """'## spoken phrase' header lines, followed by the text to insert."""
+    if not path or not Path(path).exists():
+        return {}
+    out: dict[str, str] = {}
+    name, body = None, []
+    for line in Path(path).read_text(encoding="utf-8-sig").splitlines():
+        if line.startswith("##"):
+            if name and "".join(body).strip():
+                out[name] = "\n".join(body).strip()
+            name, body = line.lstrip("#").strip(), []
+        elif line.startswith("#") and name is None:
+            continue
+        elif name is not None:
+            body.append(line.rstrip())
+    if name and "".join(body).strip():
+        out[name] = "\n".join(body).strip()
     return out
 
 

@@ -117,7 +117,9 @@ class Settings:
     input_device: str = ""         # sounddevice name, "" = default
     punctuation_mode: str = "spoken"  # spoken | auto
     voice_commands: bool = True
+    numbers_to_digits: bool = True  # "trīs komats pieci centimetri" -> "3,5 cm"
     hotkey: str = "<ctrl>+<alt>+<space>"
+    push_to_talk_key: str = ""     # e.g. "<f8>" or a foot pedal key; "" = off
     insert_on_hotkey_stop: bool = True
     restore_clipboard: bool = True
     capitalize_start: bool = True

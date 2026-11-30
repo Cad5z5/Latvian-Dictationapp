@@ -16,22 +16,23 @@ Status legend: ✅ done · 🔄 in progress · ⏳ planned
 - ⏳ **Acceptance on the reference PC** (GTX 1660 Ti): installer runs offline, `--selftest` within limits,
   real dictation of 10 radiology reports, measure word error rate on medical terms
 
-## M2. Accuracy for medical text (v0.2) ⏳
+## M2. Accuracy for medical text (v0.2) 🔄
 
-- Collect a small test set of real (anonymized) radiology dictations with reference text; WER script
-- Tune the prompt budget and starred terms per pack using that test set
-- Numbers and units: "trīs komats pieci centimetri" → "3,5 cm"; vertebra levels "L četri L pieci" → "L4-L5"
-- Inflection-aware diacritic restoration (today only the exact vocabulary word form is restored,
+- ✅ WER/CER/term-recall evaluation tool (`--evaluate FOLDER`)
+- ⏳ Collect a small test set of anonymized radiology dictations with reference text
+- ⏳ Tune the prompt budget and starred terms per pack using that test set
+- ✅ Numbers and units: "trīs komats pieci centimetri" → "3,5 cm"; vertebra levels "L četri L pieci" → "L4-L5"
+- ⏳ Inflection-aware diacritic restoration (today only the exact vocabulary word form is restored,
   e.g. "periventrikulārs" but not "periventrikulāra")
-- Optional report templates (e.g. chest X-ray normal findings) inserted by voice command
+- ✅ Report templates inserted by voice command ("veidne krūškurvis norma")
 
-## M3. Usability (v0.3) ⏳
+## M3. Usability (v0.3) 🔄
 
-- Push-to-talk mode (hold the hotkey)
-- Hotkey recorder in Settings instead of a text field
-- Microphone level calibration and noise warning
-- Foot pedal support (USB HID pedals as hotkeys)
-- Code signing of the Windows installer (avoids SmartScreen warnings)
+- ✅ Push-to-talk mode (hold a key)
+- ⏳ Hotkey recorder in Settings instead of a text field
+- ⏳ Microphone level calibration and noise warning
+- ✅ Foot pedal support (pedals that send a key work with push-to-talk)
+- ⏳ Code signing of the Windows installer (avoids SmartScreen warnings)
 
 ## M4. Community and specialties ⏳
 
