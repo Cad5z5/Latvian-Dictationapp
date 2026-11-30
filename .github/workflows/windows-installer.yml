@@ -1,0 +1,50 @@
+name: Windows installer
+
+# Manual or on version tags only: the build downloads ~2.3 GB (model + CUDA libraries)
+# and Windows runner minutes count double on private repositories.
+on:
+  workflow_dispatch:
+    inputs:
+      with_q5:
+        description: "Also include the low-memory q5_0 model"
+        type: boolean
+        default: false
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Build
+        shell: pwsh
+        run: |
+          $args = @()
+          if ("${{ inputs.with_q5 }}" -eq "true") { $args += "-WithQ5" }
+          ./packaging/build_windows.ps1 @args
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Latvian-Dictationapp-windows-installer
+          path: |
+            dist/*-setup.exe
+            dist/*-setup-*.bin
+          retention-days: 14
+          compression-level: 0
+      - name: Attach to GitHub release (tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*-setup.exe
+            dist/*-setup-*.bin

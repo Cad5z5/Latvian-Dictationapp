@@ -1,0 +1,43 @@
+# Roadmap
+
+Status legend: ✅ done · 🔄 in progress · ⏳ planned
+
+## M1. Core dictation (v0.1) 🔄
+
+- ✅ Model selection within 6 GB VRAM / 12 GB RAM (AiLab cv19 q8_0, q5_0 option)
+- ✅ whisper.cpp engine process with GPU → CPU fallback and crash restart
+- ✅ Pause-based chunking, near-live text
+- ✅ Latvian voice commands, correction table, diacritic restoration
+- ✅ Radiology vocabulary pack, personal vocabulary, pack selection
+- ✅ Autosave and crash recovery
+- ✅ Main window, tray, global hotkey, copy/insert, history
+- ✅ Self-test (speed, VRAM, RAM)
+- ✅ Windows installer build (local script + GitHub Actions), Ubuntu setup script
+- ⏳ **Acceptance on the reference PC** (GTX 1660 Ti): installer runs offline, `--selftest` within limits,
+  real dictation of 10 radiology reports, measure word error rate on medical terms
+
+## M2. Accuracy for medical text (v0.2) ⏳
+
+- Collect a small test set of real (anonymized) radiology dictations with reference text; WER script
+- Tune the prompt budget and starred terms per pack using that test set
+- Numbers and units: "trīs komats pieci centimetri" → "3,5 cm"; vertebra levels "L četri L pieci" → "L4-L5"
+- Optional report templates (e.g. chest X-ray normal findings) inserted by voice command
+
+## M3. Usability (v0.3) ⏳
+
+- Push-to-talk mode (hold the hotkey)
+- Hotkey recorder in Settings instead of a text field
+- Microphone level calibration and noise warning
+- Foot pedal support (USB HID pedals as hotkeys)
+- Code signing of the Windows installer (avoids SmartScreen warnings)
+
+## M4. Community and specialties ⏳
+
+- More vocabulary packs: cardiology, neurology, general practice, surgery (contributions welcome)
+- Pack format versioning and an in-app pack import
+- Optional fine-tuning recipe on user-recorded medical dictation (outside the app, documented)
+
+## Open questions
+
+- Code signing certificate owner for public releases.
+- Whether to make the repository public (licensing is ready: Apache-2.0 and compatible third-party licenses).

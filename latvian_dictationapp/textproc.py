@@ -1,0 +1,386 @@
+"""Turns raw Whisper output into dictated text.
+
+Pipeline for every recognized chunk:
+  1. drop known Whisper hallucinations ("Paldies, ka skatījāties!" on silence ...)
+  2. apply the user's correction table (wrong => right)
+  3. restore missing Latvian diacritics for vocabulary words
+  4. turn spoken commands ("punkts", "jauna rindiņa", "dzēst pēdējo vārdu") into
+     punctuation or edit actions
+  5. append to the existing text with correct spacing and capitalization
+
+The processor works on plain strings and has no Qt dependency so it can be
+unit tested on its own.
+"""
+from __future__ import annotations
+
+import json
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from pathlib import Path
+
+# Latvian letters with diacritics and their plain forms.
+_LV_STRIP = str.maketrans("āčēģīķļņšūžĀČĒĢĪĶĻŅŠŪŽ", "acegiklnsuzACEGIKLNSUZ")
+
+# A "word" is letters/digits, optionally joined by inner hyphens, or a number
+# with a decimal separator (3.5 / 3,5). Everything else that is not space is
+# punctuation produced by the model.
+_TOKEN_RE = re.compile(r"\d+(?:[.,]\d+)+|[^\W_]+(?:-[^\W_]+)*|[^\w\s]", re.UNICODE)
+
+# Phrases Whisper is known to invent on silence or noise (Latvian + English).
+DEFAULT_HALLUCINATIONS = [
+    "paldies, ka skatījāties",
+    "paldies par skatīšanos",
+    "paldies par uzmanību",
+    "subtitrus veidoja",
+    "subtitri",
+    "turpinājums sekos",
+    "abonējiet kanālu",
+    "thank you for watching",
+    "thanks for watching",
+    "subtitles by",
+    "you",
+]
+
+SENTENCE_END = (".", "?", "!")
+
+# kinds of inserted punctuation
+PUNCT, OPEN, CLOSE, JOINER, DASH, NEWLINE = "punct", "open", "close", "joiner", "dash", "newline"
+
+
+def strip_diacritics(s: str) -> str:
+    s = s.translate(_LV_STRIP)
+    # any other combining marks
+    return "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn")
+
+
+def _kind_for(symbol: str) -> str:
+    if symbol.startswith("\n"):
+        return NEWLINE
+    if symbol in ("(", "["):
+        return OPEN
+    if symbol in (")", "]"):
+        return CLOSE
+    if symbol in ("-", "/"):
+        return JOINER
+    if symbol.strip() in ("–", "—"):
+        return DASH
+    return PUNCT
+
+
+@dataclass
+class Token:
+    kind: str  # "word", "auto" (model punctuation), "cmd" (spoken punctuation), "action"
+    text: str
+    sub: str = ""  # punctuation kind or action name
+
+
+@dataclass
+class TextProcessor:
+    punctuation: dict[str, str] = field(default_factory=dict)
+    actions: dict[str, str] = field(default_factory=dict)
+    corrections: list[tuple[str, str]] = field(default_factory=list)
+    vocabulary: list[str] = field(default_factory=list)
+    hallucinations: list[str] = field(default_factory=lambda: list(DEFAULT_HALLUCINATIONS))
+    # "spoken": only spoken commands produce punctuation (model punctuation removed)
+    # "auto":   keep the model's punctuation as well
+    punctuation_mode: str = "spoken"
+    commands_enabled: bool = True
+
+    def __post_init__(self) -> None:
+        self._history: list[str] = []
+        self._build()
+
+    # ------------------------------------------------------------------ setup
+    def _build(self) -> None:
+        self._commands: dict[tuple[str, ...], tuple[str, str]] = {}
+        for phrase, symbol in self.punctuation.items():
+            self._commands[self._key(phrase)] = ("cmd", symbol)
+        for phrase, action in self.actions.items():
+            self._commands[self._key(phrase)] = ("action", action.lstrip("@"))
+        self._max_cmd = max((len(k) for k in self._commands), default=0)
+
+        self._corr = []
+        for wrong, right in self.corrections:
+            pat = re.compile(r"(?<!\w)" + r"\s+".join(map(re.escape, wrong.split())) + r"(?!\w)",
+                             re.IGNORECASE | re.UNICODE)
+            self._corr.append((pat, right))
+
+        # diacritic restoration map: plain form -> correct form, only if unambiguous
+        words: dict[str, set[str]] = {}
+        self._known = set()
+        for term in self.vocabulary:
+            for w in _TOKEN_RE.findall(term.lower()):
+                if not w[0].isalpha():
+                    continue
+                self._known.add(w)
+                words.setdefault(strip_diacritics(w), set()).add(w)
+        self._restore = {plain: next(iter(forms)) for plain, forms in words.items()
+                         if len(forms) == 1 and next(iter(forms)) != plain and plain not in self._known}
+
+        self._halluc = [self._norm(h) for h in self.hallucinations if h.strip()]
+
+    @staticmethod
+    def _key(phrase: str) -> tuple[str, ...]:
+        return tuple(w.lower() for w in _TOKEN_RE.findall(phrase) if w[0].isalnum())
+
+    @staticmethod
+    def _norm(s: str) -> str:
+        return " ".join(w.lower() for w in _TOKEN_RE.findall(s) if w[0].isalnum())
+
+    @classmethod
+    def from_files(cls, commands_json: Path | None, corrections_txt: Path | None,
+                   vocabulary_txt: Path | list[Path] | None, **kw) -> TextProcessor:
+        punct, actions = {}, {}
+        if commands_json and Path(commands_json).exists():
+            data = json.loads(Path(commands_json).read_text(encoding="utf-8"))
+            punct = data.get("punctuation", {})
+            actions = data.get("actions", {})
+        return cls(punctuation=punct, actions=actions,
+                   corrections=load_corrections(corrections_txt),
+                   vocabulary=[t for _, t in load_vocabularies(vocabulary_txt)], **kw)
+
+    # -------------------------------------------------------------- pipeline
+    def is_hallucination(self, raw: str) -> bool:
+        n = self._norm(raw)
+        if not n:
+            return True
+        return any(n == h or (len(h) > 8 and n.startswith(h)) for h in self._halluc)
+
+    def correct(self, raw: str) -> str:
+        s = raw
+        for pat, right in self._corr:
+            s = pat.sub(right, s)
+        if self._restore:
+            def fix(m: re.Match) -> str:
+                w = m.group(0)
+                lw = w.lower()
+                if lw in self._known or lw not in self._restore:
+                    return w
+                good = self._restore[lw]
+                if w.isupper() and len(w) > 1:
+                    return good.upper()
+                if w[0].isupper():
+                    return good[0].upper() + good[1:]
+                return good
+            s = re.sub(r"[^\W\d_]+", fix, s)
+        return s
+
+    def tokenize(self, text: str) -> list[Token]:
+        raw = [Token("word" if t[0].isalnum() else "auto", t) for t in _TOKEN_RE.findall(text)]
+        if not (self.commands_enabled and self._commands):
+            return raw
+        out: list[Token] = []
+        i = 0
+        while i < len(raw):
+            t = raw[i]
+            if t.kind == "word":
+                matched = False
+                # collect up to _max_cmd following words, skipping model punctuation
+                idx, words = [], []
+                j = i
+                while j < len(raw) and len(words) < self._max_cmd:
+                    if raw[j].kind == "word":
+                        idx.append(j)
+                        words.append(raw[j].text.lower())
+                    j += 1
+                for n in range(len(words), 0, -1):
+                    hit = self._commands.get(tuple(words[:n]))
+                    if hit:
+                        kind, val = hit
+                        # drop model punctuation directly before the command
+                        while out and out[-1].kind == "auto":
+                            out.pop()
+                        if kind == "cmd":
+                            out.append(Token("cmd", val, _kind_for(val)))
+                        else:
+                            out.append(Token("action", "", val))
+                        i = idx[n - 1] + 1
+                        # and directly after it
+                        while i < len(raw) and raw[i].kind == "auto":
+                            i += 1
+                        matched = True
+                        break
+                if matched:
+                    continue
+            out.append(t)
+            i += 1
+        return out
+
+    def apply(self, raw: str, text: str = "", capitalize_start: bool = True) -> str:
+        """Append recognized chunk `raw` to `text` and return the new text."""
+        if self.is_hallucination(raw):
+            return text
+        before = text
+        tokens = self.tokenize(self.correct(raw.strip()))
+        result = text
+        cap_next = self._at_sentence_start(result, capitalize_start)
+        for tok in tokens:
+            if tok.kind == "action":
+                result = self._action(tok.sub, result)
+                cap_next = self._at_sentence_start(result, capitalize_start)
+                continue
+            if tok.kind == "auto":
+                if self.punctuation_mode != "auto":
+                    continue
+                result, cap_next = self._punct(result, tok.text, _kind_for(tok.text), cap_next)
+                continue
+            if tok.kind == "cmd":
+                result, cap_next = self._punct(result, tok.text, tok.sub, cap_next)
+                continue
+            word = tok.text
+            if cap_next:
+                word = word[0].upper() + word[1:]
+            elif self._is_titlecase(word):
+                # the model capitalized after punctuation we removed / at chunk start
+                word = word[0].lower() + word[1:]
+            result = self._join_word(result, word)
+            cap_next = False
+        if result != before:
+            self._history.append(before)
+            del self._history[:-200]
+        return result
+
+    # ---------------------------------------------------------------- helpers
+    @staticmethod
+    def _is_titlecase(w: str) -> bool:
+        return len(w) > 1 and w[0].isupper() and w[1:].islower() and w.isalpha()
+
+    @staticmethod
+    def _at_sentence_start(text: str, capitalize_start: bool) -> bool:
+        t = text.rstrip(" ")
+        if not t:
+            return capitalize_start
+        return t.endswith(SENTENCE_END) or t.endswith("\n")
+
+    @staticmethod
+    def _join_word(text: str, word: str) -> str:
+        if not text:
+            return word
+        last = text[-1]
+        if last in " \n(\"[-/" or text.endswith(" – "):
+            # opening quote: no space; closing quote already followed by space logic
+            if last == '"' and text.count('"') % 2 == 0:
+                return text + " " + word
+            return text + word
+        return text + " " + word
+
+    def _punct(self, text: str, sym: str, kind: str, cap_next: bool) -> tuple[str, bool]:
+        if kind == NEWLINE:
+            return text.rstrip(" ") + sym, True
+        if kind == DASH:
+            return text.rstrip(" ") + " – ", cap_next
+        if kind == JOINER:
+            return text.rstrip(" ") + sym, cap_next
+        if kind == OPEN:
+            t = text.rstrip(" ")
+            return (t + " " if t and not t.endswith("\n") else t) + sym, cap_next
+        if kind == CLOSE:
+            return text.rstrip(" ") + sym, cap_next
+        if sym == '"':
+            if text.count('"') % 2 == 0:  # opening
+                t = text.rstrip(" ")
+                return (t + " " if t and not t.endswith("\n") else t) + sym, cap_next
+            return text.rstrip(" ") + sym, cap_next
+        # . , ? ! : ;
+        t = text.rstrip(" ")
+        if not t:
+            return text, cap_next
+        if t[-1] in ".,?!:;" and sym in ".,?!:;":
+            t = t[:-1]  # replace model/duplicate punctuation
+        return t + sym, sym in SENTENCE_END
+
+    def _action(self, name: str, text: str) -> str:
+        if name == "delete_last_word":
+            t = text.rstrip()
+            m = re.search(r"[^\W_]+(?:-[^\W_]+)*[^\w\s]*$", t)
+            if m:
+                t = t[:m.start()]
+            return t.rstrip(" ")
+        if name == "delete_last_sentence":
+            t = text.rstrip()
+            t = t.rstrip(".?!")
+            cut = max(t.rfind(c) for c in (".", "?", "!", "\n"))
+            if cut < 0:
+                return ""
+            return t[:cut + 1] + (" " if t[cut] != "\n" else "")
+        if name == "undo_last":
+            if self._history:
+                return self._history.pop()
+            return text
+        return text
+
+    def reset_history(self) -> None:
+        self._history.clear()
+
+
+# ---------------------------------------------------------------- file loading
+def load_vocabulary(path: Path | None) -> list[tuple[bool, str]]:
+    """Returns (starred, term) pairs."""
+    if not path or not Path(path).exists():
+        return []
+    out = []
+    seen = set()
+    for line in Path(path).read_text(encoding="utf-8-sig").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        star = line.startswith("*")
+        term = line.lstrip("*").strip()
+        if term and term.lower() not in seen:
+            seen.add(term.lower())
+            out.append((star, term))
+    return out
+
+
+def load_vocabularies(paths: Path | list[Path] | None) -> list[tuple[bool, str]]:
+    """Merge several vocabulary files; earlier files win on duplicates."""
+    if paths is None:
+        return []
+    if isinstance(paths, (str, Path)):
+        paths = [Path(paths)]
+    out, seen = [], set()
+    for p in paths:
+        for star, term in load_vocabulary(p):
+            if term.lower() not in seen:
+                seen.add(term.lower())
+                out.append((star, term))
+    return out
+
+
+def load_corrections(path: Path | None) -> list[tuple[str, str]]:
+    if not path or not Path(path).exists():
+        return []
+    out = []
+    for line in Path(path).read_text(encoding="utf-8-sig").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=>" not in line:
+            continue
+        wrong, right = (p.strip() for p in line.split("=>", 1))
+        if wrong:
+            out.append((wrong, right))
+    return out
+
+
+def build_prompt(vocab: list[tuple[bool, str]], max_chars: int = 600, context: str = "") -> str:
+    """Whisper's prompt holds ~224 tokens. Latvian costs ~1 token per 2-3 chars,
+    so stay around 600 chars: starred terms first, then the rest, then the tail
+    of what was dictated so far for continuity."""
+    tail = context[-160:].split(" ", 1)[-1] if context else ""
+    budget = max_chars - len(tail)
+    parts: list[str] = []
+    used = 0
+    for star_pass in (True, False):
+        for star, term in vocab:
+            if star != star_pass:
+                continue
+            if used + len(term) + 2 > budget:
+                break
+            parts.append(term)
+            used += len(term) + 2
+    prompt = ", ".join(parts)
+    if prompt:
+        prompt += "."
+    if tail:
+        prompt = (prompt + " " + tail).strip()
+    return prompt

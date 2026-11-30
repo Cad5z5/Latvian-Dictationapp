@@ -1,0 +1,90 @@
+"""Entry point.
+
+  Latvian-Dictationapp              start (or show the running window)
+  Latvian-Dictationapp --toggle     start/stop dictation in the running app (for desktop shortcuts)
+  Latvian-Dictationapp --selftest [file.wav] [--q5] [--cpu]
+                                    measure speed, VRAM and RAM without the UI
+"""
+from __future__ import annotations
+
+import getpass
+import logging
+import logging.handlers
+import sys
+
+from latvian_dictationapp import APP_NAME, __version__, config
+
+
+def _setup_logging() -> None:
+    d = config.user_dir() / "logs"
+    d.mkdir(parents=True, exist_ok=True)
+    h = logging.handlers.RotatingFileHandler(d / "app.log", maxBytes=2_000_000, backupCount=3, encoding="utf-8")
+    h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    root = logging.getLogger()
+    root.setLevel(logging.INFO)
+    root.addHandler(h)
+    if sys.stderr:
+        root.addHandler(logging.StreamHandler())
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if "--version" in argv:
+        print(f"{APP_NAME} {__version__}")
+        return 0
+    _setup_logging()
+    if "--selftest" in argv:
+        from latvian_dictationapp.selftest import run
+        return run([a for a in argv if a != "--selftest"])
+
+    from PySide6.QtNetwork import QLocalServer, QLocalSocket
+    from PySide6.QtWidgets import QApplication
+
+    server_name = f"{APP_NAME}-{getpass.getuser()}"
+    msg = b"toggle" if "--toggle" in argv else b"show"
+    sock = QLocalSocket()
+    sock.connectToServer(server_name)
+    if sock.waitForConnected(300):  # already running: hand over and exit
+        sock.write(msg)
+        sock.flush()
+        sock.waitForBytesWritten(1000)
+        return 0
+
+    app = QApplication(sys.argv[:1])
+    app.setApplicationName(APP_NAME)
+    app.setQuitOnLastWindowClosed(False)
+
+    from latvian_dictationapp.controller import Controller
+    from latvian_dictationapp.ui.main_window import MainWindow
+
+    settings = config.Settings.load()
+    ctl = Controller(settings)
+    win = MainWindow(ctl)
+
+    QLocalServer.removeServer(server_name)
+    ipc = QLocalServer()
+    ipc.listen(server_name)
+
+    def on_conn() -> None:
+        c = ipc.nextPendingConnection()
+        c.waitForReadyRead(500)
+        data = bytes(c.readAll())
+        if data == b"toggle":
+            win.toggle_from_cli()
+        else:
+            win.show_normal()
+        c.disconnectFromServer()
+
+    ipc.newConnection.connect(on_conn)
+
+    if "--minimized" in argv and win.tray:
+        pass
+    else:
+        win.show()
+    ctl.start_engine()
+    win.offer_recovery()
+    if msg == b"toggle":
+        win.toggle_from_cli()
+    rc = app.exec()
+    win._shutdown()
+    return rc

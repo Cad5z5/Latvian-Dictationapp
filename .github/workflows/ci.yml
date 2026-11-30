@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: System libraries (Ubuntu)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libportaudio2 libegl1 libxkbcommon0 libfontconfig1
+      - run: pip install -r requirements.txt pytest
+      - name: Build whisper.cpp server for the engine test (Ubuntu, CPU)
+        if: runner.os == 'Linux'
+        run: |
+          git clone --depth 1 --branch v1.9.2 https://github.com/ggml-org/whisper.cpp /tmp/whisper.cpp
+          cmake -S /tmp/whisper.cpp -B /tmp/whisper.cpp/build -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_TESTS=OFF
+          cmake --build /tmp/whisper.cpp/build -j4 --target whisper-server
+          echo "LVDICT_TEST_SERVER=/tmp/whisper.cpp/build/bin/whisper-server" >> "$GITHUB_ENV"
+          echo "LVDICT_TEST_MODEL=/tmp/whisper.cpp/models/for-tests-ggml-tiny.bin" >> "$GITHUB_ENV"
+      - run: python -m pytest -q

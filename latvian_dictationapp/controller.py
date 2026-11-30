@@ -1,0 +1,273 @@
+"""Glue between audio, engine, text processing, autosave and the UI.
+
+Threads:
+  * audio callback  -> Recorder queue -> Segmenter (recorder thread) -> chunk queue
+  * transcription worker thread: chunk -> whisper-server -> raw text  (emits Qt signal)
+  * GUI thread: applies text processing to the editor text, autosaves, pastes
+"""
+from __future__ import annotations
+
+import logging
+import queue
+import threading
+import time
+import wave
+from dataclasses import dataclass
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QTimer, Signal
+
+from latvian_dictationapp import config
+from latvian_dictationapp.audio import Chunk, Recorder, Segmenter
+from latvian_dictationapp.engine import EngineError, WhisperServerEngine
+from latvian_dictationapp.journal import Journal, Unfinished
+from latvian_dictationapp.textproc import TextProcessor, build_prompt, load_vocabularies
+
+log = logging.getLogger(__name__)
+
+
+@dataclass
+class _Job:
+    session: int
+    seq: int
+    pcm16: bytes
+    final: bool = False
+
+
+class Controller(QObject):
+    engine_state = Signal(str, bool)        # message, ready
+    recording_changed = Signal(bool)
+    text_changed = Signal(str)              # full editor text
+    busy_changed = Signal(int)              # chunks waiting for recognition
+    level = Signal(float)
+    error = Signal(str)
+    session_done = Signal(str, bool)        # text added in this session, external (hotkey) session
+    _raw_ready = Signal(int, int, str, bool, bool)  # session, seq, raw, ok, final
+
+    def __init__(self, settings: config.Settings) -> None:
+        super().__init__()
+        self.settings = settings
+        self.engine: WhisperServerEngine | None = None
+        self.engine_ready = False
+        ud = config.user_dir()
+        self.journal = Journal(ud / "journal.sqlite3", ud / "recovery", keep_audio=settings.keep_audio_until_done)
+        self.vocab_path = config.user_file("medical_terms_lv.txt")
+        self.corr_path = config.user_file("corrections_lv.txt")
+        self.cmd_path = config.user_file("voice_commands_lv.json")
+        self.reload_text_rules()
+
+        self.text = ""            # whole editor text
+        self._prefix = ""         # editor text that is not part of the session text
+        self._session_text = ""   # text the processor appends to
+        self._session_start = ""  # session text when recording started
+        self.session_id: int | None = None
+        self.external = False     # started by hotkey while another app was focused
+        self.recording = False
+        self._pending = 0
+
+        self.segmenter = Segmenter(settings.silence_ms, settings.max_chunk_s, on_chunk=self._on_chunk)
+        self.recorder = Recorder(self.segmenter, settings.input_device or None)
+        self._jobs: queue.Queue[_Job | None] = queue.Queue()
+        self._worker = threading.Thread(target=self._work, daemon=True, name="transcriber")
+        self._worker.start()
+        self._raw_ready.connect(self._apply_raw)
+
+        self._autosave = QTimer(self)
+        self._autosave.setInterval(2000)
+        self._autosave.timeout.connect(self._save)
+        self._autosave.start()
+        self._dirty = False
+        self._level_timer = QTimer(self)
+        self._level_timer.setInterval(60)
+        self._level_timer.timeout.connect(lambda: self.level.emit(self.segmenter.level if self.recording else 0.0))
+        self._level_timer.start()
+
+    # ---------------------------------------------------------------- rules
+    def reload_text_rules(self) -> None:
+        packs = config.vocab_packs()
+        files = [self.vocab_path] + [packs[n] for n in self.settings.vocab_packs if n in packs]
+        self.vocab = load_vocabularies(files)
+        self.proc = TextProcessor.from_files(
+            self.cmd_path, self.corr_path, files,
+            punctuation_mode=self.settings.punctuation_mode, commands_enabled=self.settings.voice_commands)
+
+    # ---------------------------------------------------------------- engine
+    def start_engine(self) -> None:
+        self.engine_ready = False
+        threading.Thread(target=self._start_engine, daemon=True, name="engine-start").start()
+
+    def _start_engine(self) -> None:
+        s = self.settings
+        server = config.find_server_binary()
+        model = config.find_model(s.model) or config.find_model("q5_0" if s.model == "q8_0" else "q8_0")
+        if not server:
+            self.engine_state.emit("Nav atrasts whisper-server (whisper.cpp). Pārinstalējiet programmu.", False)
+            return
+        if not model:
+            self.engine_state.emit("Nav atrasts runas modelis (models/ggml-model-q8_0.bin).", False)
+            return
+        self.engine_state.emit(f"Ielādē modeli {model.name}…", False)
+        try:
+            if self.engine:
+                self.engine.stop()
+            self.engine = WhisperServerEngine(server, model, use_gpu=s.use_gpu, threads=s.threads,
+                                              beam_size=s.beam_size, log_dir=config.user_dir() / "logs")
+            device = self.engine.start()
+            self.engine_ready = True
+            self.engine_state.emit(f"Gatavs · {device} · {model.name}", True)
+        except (EngineError, OSError) as e:
+            log.exception("engine start failed")
+            self.engine_state.emit(f"Runas dzinējs nestartēja: {e}", False)
+
+    def shutdown(self) -> None:
+        if self.recording:
+            self.recorder.stop()
+        self._jobs.put(None)
+        if self.session_id is not None:
+            self.journal.finish(self.session_id, self.text)
+            self.session_id = None
+        if self.engine:
+            self.engine.stop()
+        self.journal.close()
+
+    # ---------------------------------------------------------------- recording
+    def toggle(self, external: bool = False) -> None:
+        if self.recording:
+            self.stop()
+        else:
+            self.start(external)
+
+    def start(self, external: bool = False) -> None:
+        if self.recording:
+            return
+        self.external = external
+        if external:
+            # hotkey dictation into another app: a fresh text, shown below the editor content
+            self._prefix = self.text + ("\n\n" if self.text.strip() else "")
+            self._session_text = ""
+        else:
+            self._prefix = ""
+            self._session_text = self.text
+        self._session_start = self._session_text
+        self.proc.reset_history()
+        if self.session_id is None:
+            self.session_id = self.journal.start_session(self.text)
+        try:
+            self.recorder.device = self.settings.input_device or None
+            self.recorder.start()
+        except Exception as e:
+            log.exception("microphone")
+            self.error.emit(f"Neizdevās atvērt mikrofonu: {e}")
+            return
+        self.recording = True
+        self.recording_changed.emit(True)
+
+    def stop(self) -> None:
+        if not self.recording:
+            return
+        self.recording = False
+        self.recorder.stop()  # flushes the segmenter -> final job
+        self.recording_changed.emit(False)
+
+    def _on_chunk(self, chunk: Chunk) -> None:  # recorder thread
+        sid = self.session_id if self.session_id is not None else 0
+        if chunk.pcm16:
+            try:
+                self.journal.add_chunk(sid, chunk.seq, chunk.pcm16)
+            except OSError:
+                log.exception("could not save chunk audio")
+        self._pending += 1 if chunk.pcm16 else 0
+        self.busy_changed.emit(self._pending)
+        self._jobs.put(_Job(sid, chunk.seq, chunk.pcm16, chunk.final))
+
+    def _work(self) -> None:  # transcriber thread
+        while True:
+            job = self._jobs.get()
+            if job is None:
+                return
+            if not job.pcm16:
+                self._raw_ready.emit(job.session, job.seq, "", True, job.final)
+                continue
+            while not self.engine_ready:
+                time.sleep(0.2)  # recorded before the model finished loading
+            prompt = build_prompt(self.vocab, context=self._session_text)
+            try:
+                assert self.engine is not None
+                raw = self.engine.transcribe(job.pcm16, prompt)
+                ok = True
+            except (EngineError, AssertionError) as e:
+                log.exception("transcription failed")
+                self.error.emit(f"Atpazīšanas kļūda: {e}")
+                raw, ok = "", False
+            self._raw_ready.emit(job.session, job.seq, raw, ok, job.final)
+
+    def _apply_raw(self, session: int, seq: int, raw: str, ok: bool, final: bool) -> None:  # GUI thread
+        if raw or not final:
+            self._pending = max(0, self._pending - 1)
+            self.busy_changed.emit(self._pending)
+        if session and raw is not None:
+            self.journal.chunk_done(session, seq, raw, ok)
+        if raw:
+            log.debug("raw: %s", raw)
+            self._session_text = self.proc.apply(raw, self._session_text,
+                                                 capitalize_start=self.settings.capitalize_start)
+            self._set_text(self._prefix + self._session_text)
+        if final and not self.recording:
+            added = self._session_text.removeprefix(self._session_start)
+            self.session_done.emit(added.strip(), self.external)
+            self.external = False
+
+    def _set_text(self, text: str) -> None:
+        self.text = text
+        self._dirty = True
+        self.text_changed.emit(text)
+
+    # ---------------------------------------------------------------- editor
+    def user_edited(self, text: str) -> None:
+        """The user typed in the editor."""
+        if text == self.text:
+            return
+        self.text = text
+        self._dirty = True
+        if not self.recording or not self.external:
+            self._prefix = ""
+            self._session_text = text
+            self._session_start = text if not self.recording else self._session_start
+        if self.session_id is None and text.strip():
+            self.session_id = self.journal.start_session(text)
+
+    def clear(self) -> None:
+        if self.session_id is not None:
+            self.journal.finish(self.session_id, self.text)
+            self.session_id = None
+        self._prefix = self._session_text = self._session_start = ""
+        self.proc.reset_history()
+        self._set_text("")
+
+    def _save(self) -> None:
+        if self._dirty and self.session_id is not None:
+            self._dirty = False
+            self.journal.save_text(self.session_id, self.text)
+
+    # ---------------------------------------------------------------- recovery
+    def unfinished(self) -> list[Unfinished]:
+        return self.journal.unfinished()
+
+    def recover(self, item: Unfinished) -> None:
+        self.session_id = item.id
+        self._prefix = ""
+        self._session_text = self._session_start = item.text
+        self._set_text(item.text)
+        for i, path in enumerate(item.pending_audio):
+            try:
+                with wave.open(str(path), "rb") as w:
+                    pcm = w.readframes(w.getnframes())
+            except (OSError, wave.Error):
+                continue
+            seq = int(Path(path).stem) if Path(path).stem.isdigit() else 90000 + i
+            self._pending += 1
+            self._jobs.put(_Job(item.id, seq, pcm))
+        self.busy_changed.emit(self._pending)
+
+    def discard(self, item: Unfinished) -> None:
+        self.journal.discard(item.id)

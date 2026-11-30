@@ -1,0 +1,127 @@
+# Radioloģija / Radiology vocabulary pack (Latvian)
+# One term or phrase per line. Lines starting with # are comments.
+# Terms marked with * at the start are put into the recognition prompt first
+# (the prompt has limited room, so star the terms that matter most).
+# All terms are also used to restore missing diacritics (e.g. "skembains" -> "šķembains").
+
+*šķembains lūzums
+šķembains lūzums ar dislokāciju
+šķembains lūzums bez nozīmīgas dislokācijas
+lūzuma līnija
+*intraartikulārs lūzums
+*ekstraartikulārs lūzums
+spirālveida lūzums
+slīps lūzums
+šķērslūzums
+kompresijas lūzums
+*impaktēts lūzums
+kaulu fragmentu dislokācija
+konsolidējošs lūzums
+svaigs lūzums
+vecs sadzijis lūzums
+locītavas sprauga saglabāta
+locītavas sprauga sašaurināta
+deģeneratīvas izmaiņas
+*osteoartrītiskas izmaiņas
+izteikta artroze
+mērena artroze
+viegla artroze
+*subhondrāla skleroze
+*osteofīti
+locītavas izsvīdums
+*spondiloze
+*spondiloartroze
+*osteohondroze
+skriemeļu augstums saglabāts
+kompresijas deformācija
+*diska protrūzija
+diska trūce
+centrāla diska trūce
+*paramediāna diska trūce
+*foramināla stenoze
+spinālā kanāla stenoze
+plaušu lauki bez svaigām infiltratīvām izmaiņām
+akūtas patoloģijas pazīmes nekonstatē
+fokālas infiltrācijas nekonstatē
+pleiras izsvīdums nekonstatē
+*pneimotorakss nekonstatē
+sirds ēna normas robežās
+*mediastinums nepaplašināts
+abpusējas fibrotiskas izmaiņas
+*atelektātiskas izmaiņas
+brīvs šķidrums netiek konstatēts
+patoloģiski palielināti limfmezgli netiek konstatēti
+aknas nepalielinātas
+liesa nepalielināta
+nieres bez izteiktām strukturālām izmaiņām
+*žultspūslis bez konkrementiem
+radioloģiski osteoartrītiskas izmaiņas
+deģeneratīvas izmaiņas mugurkaulā
+sadzīstoša lūzuma pazīmes
+bez būtiskas dinamikas salīdzinājumā ar iepriekšējo izmeklējumu
+patoloģiskas izmaiņas netiek konstatētas
+labajā pusē
+kreisajā pusē
+proksimāli
+distāli
+mediāli
+laterāli
+ventrāli
+dorsāli
+kraniāli
+kaudāli
+*kortikālais slānis
+*trabekulārā struktūra
+mīkstie audi
+labā plauša
+kreisā plauša
+labās plaušas augšējā daiva
+labās plaušas vidējā daiva
+labās plaušas apakšējā daiva
+kreisās plaušas augšējā daiva
+kreisās plaušas apakšējā daiva
+plaušu virsotnes
+plaušu pamatnes
+*hilārā zona
+plaušu vārti
+pleira
+mediastinums
+*matstikla tipa aizēnojums
+matstikla tipa aizēnojumi
+matstikla blīvējums
+matstiklains aizēnojums
+matstiklains apduļķojums
+infiltratīvas pārmaiņas
+perēkļveida aizēnojums
+plankumains aizēnojums
+difūzs aizēnojums
+*subpleirālas pārmaiņas
+fibrotiskas pārmaiņas
+*retikulāras pārmaiņas
+*intersticiālas pārmaiņas
+*atelektāze
+daivveida atelektāze
+segmentāra atelektāze
+konsolidācija
+*pneimoniska infiltrācija
+mezgls
+plaušu mezgls
+solitārs mezgls
+subpleirāls mezgls
+kalcināts
+kalcinēts perēklis
+*bronhektāzes
+*emfizēma
+pleiras sabiezējums
+pleiras izsvīdums
+*hidrotorakss
+pneimotorakss
+*hemotorakss
+svaigas infiltratīvas izmaiņas nekonstatē
+matstikla tipa aizēnojumi abpusēji
+fibrotiskas pārmaiņas bez būtiskas dinamikas
+labās plaušas apakšējās daivas infiltrācija
+kreisās plaušas augšējās daivas konsolidācija
+mediastinālie limfmezgli nav palielināti
+bez akūtas intratorakālas patoloģijas pazīmēm
+bez akūtas radioloģiskas patoloģijas pazīmēm

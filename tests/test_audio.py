@@ -1,0 +1,55 @@
+import numpy as np
+
+from latvian_dictationapp.audio import SAMPLE_RATE, Segmenter
+
+
+def tone(sec, amp=0.2, f=220):
+    t = np.arange(int(SAMPLE_RATE * sec)) / SAMPLE_RATE
+    return (amp * np.sin(2 * np.pi * f * t)).astype(np.float32)
+
+
+def silence(sec, amp=0.001):
+    return (np.random.default_rng(0).standard_normal(int(SAMPLE_RATE * sec)) * amp).astype(np.float32)
+
+
+def run(signal, **kw):
+    chunks = []
+    seg = Segmenter(on_chunk=chunks.append, **kw)
+    for i in range(0, len(signal), 960):  # feed in 60 ms blocks like the recorder
+        seg.feed(signal[i:i + 960])
+    seg.flush()
+    return chunks
+
+
+def test_splits_at_pauses():
+    sig = np.concatenate([silence(1), tone(2), silence(1), tone(1.5), silence(0.3)])
+    chunks = run(sig, silence_ms=700)
+    audio = [c for c in chunks if c.pcm16]
+    assert len(audio) == 2
+    assert 2.0 <= audio[0].seconds <= 2.8
+    assert chunks[-1].final and not chunks[-1].pcm16
+
+
+def test_silence_only_produces_no_audio():
+    chunks = run(silence(3))
+    assert [c for c in chunks if c.pcm16] == []
+    assert chunks[-1].final
+
+
+def test_short_click_ignored():
+    sig = np.concatenate([silence(1), tone(0.1), silence(1)])
+    assert [c for c in run(sig) if c.pcm16] == []
+
+
+def test_long_speech_is_split_below_max():
+    sig = np.concatenate([tone(30), silence(1)])
+    audio = [c for c in run(sig, max_chunk_s=10) if c.pcm16]
+    assert len(audio) >= 3
+    assert all(c.seconds <= 10.1 for c in audio)
+    assert abs(sum(c.seconds for c in audio) - 30) < 1.5
+
+
+def test_flush_emits_speech_in_progress():
+    chunks = run(np.concatenate([silence(0.5), tone(1.2)]))
+    audio = [c for c in chunks if c.pcm16]
+    assert len(audio) == 1 and audio[0].final

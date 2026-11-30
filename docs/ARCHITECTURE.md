@@ -1,0 +1,108 @@
+# Architecture
+
+## Goals and constraints
+
+| Requirement | How it is met |
+|---|---|
+| Excellent Latvian accuracy, correct diacritics | AiLab `whisper-large-v3-lv-late-cv19` (WER 3.2% Common Voice, 12.8% broadcast media, normalized) + vocabulary prompt + diacritic restoration |
+| Fully offline | Model and engine installed locally; the engine listens only on `127.0.0.1`; no network code in the app |
+| Under 6 GB VRAM and 12 GB RAM | 8-bit quantized model (1.66 GB) in whisper.cpp; about 2.5 GB VRAM and 1 GB RAM (to be confirmed on the target PC with `--selftest`) |
+| Windows 11 + Ubuntu | Python/PySide6 app; prebuilt whisper.cpp CUDA build on Windows, source build on Ubuntu |
+| Reference PC | Windows 11, i5-4690K (4 threads, AVX2), 16 GB RAM, GeForce GTX 1660 Ti 6 GB |
+
+## Components
+
+```mermaid
+flowchart LR
+  mic[Microphone] --> rec[Recorder<br/>sounddevice 16 kHz]
+  rec --> seg[Segmenter<br/>pause detection]
+  seg -->|chunk audio| jr[(Journal<br/>SQLite + WAV)]
+  seg -->|chunk audio| worker[Transcriber thread]
+  worker -->|HTTP 127.0.0.1| srv[whisper-server<br/>child process<br/>CUDA / CPU]
+  srv -->|raw text| worker
+  worker --> tp[TextProcessor<br/>commands, corrections,<br/>diacritics, spacing]
+  tp --> ui[Main window<br/>editor]
+  ui -->|autosave 2 s| jr
+  hk[Global hotkey] --> ctl[Controller]
+  ctl --> rec
+  ui -->|Insert / hotkey stop| paste[Clipboard + Ctrl+V<br/>into focused app]
+```
+
+| Module | Responsibility |
+|---|---|
+| `engine.py` | Starts `whisper-server` on a random localhost port, waits for `/health`, detects whether a GPU backend is active (from the log), falls back to `--no-gpu` if the GPU start fails, restarts the server once if it crashes mid-request, sends chunks to `/inference`. On Windows the server is put in a Job Object (killed with the app); on Linux it gets `PR_SET_PDEATHSIG`. |
+| `audio.py` | `Recorder`: 16 kHz mono capture. `Segmenter`: energy-based voice activity detection with an adaptive noise floor; ends a chunk after a 700 ms pause, splits speech longer than 25 s at the quietest point, keeps 300 ms pre-roll. |
+| `textproc.py` | Pure-Python text pipeline (no Qt): hallucination filter, user corrections table, diacritic restoration from the vocabulary, spoken punctuation and edit commands, spacing and capitalization, Whisper prompt construction. |
+| `journal.py` | SQLite (WAL) session log: editor text every 2 s, chunk audio before recognition, chunk results. Unfinished sessions are offered for recovery at start; audio is deleted as soon as it is recognized. |
+| `controller.py` | Owns the engine, recorder, journal and text processor; runs the transcriber thread; exposes Qt signals to the UI. |
+| `desktop.py` | Global hotkey (pynput) and Ctrl+V injection; Wayland fallbacks (`wtype`, `ydotool`, clipboard only). |
+| `ui/` | Main window, tray icon, settings, vocabulary editor, history. Latvian UI. |
+| `selftest.py` | Headless benchmark: load time, real-time factor, peak VRAM (nvidia-smi) and RAM (psutil) against the limits. |
+| `main.py` | Entry point, single instance via `QLocalServer`, `--toggle`, `--selftest`, `--minimized`. |
+
+## Key decisions
+
+**D1. Model: AiLab cv19, q8_0 default, q5_0 optional, no q4.**
+AiLab publishes whisper.cpp files for this model (q4_0, q4_1, q4_k, q5_0, q8_0, f16). 8-bit is practically
+lossless for Whisper; 4-bit is known to cost accuracy, which matters for a lower-resource language and medical
+terms. The medium-size AiLab model (WER 15.9%) is clearly worse and is not used.
+
+**D2. whisper.cpp as a child process (`whisper-server`) rather than Python bindings.**
+Uses the official prebuilt Windows CUDA release unchanged (no compiler or CUDA toolkit needed to build the
+installer); a GPU driver crash cannot take down the app or lose the dictation; GPU to CPU fallback is a restart
+with `-ng`. Cost: one localhost HTTP call per chunk (about 1 ms), negligible next to inference.
+
+**D3. whisper.cpp pinned to v1.9.2.**
+The newest release with prebuilt Windows binaries (`whisper-cublas-12.4.0-bin-x64.zip`, which bundles the CUDA
+runtime DLLs and CPU backends for every x86 level, including Haswell). Ubuntu builds the same tag from source.
+CUDA 12.4 supports the GTX 1660 Ti (Turing, compute capability 7.5).
+
+**D4. Chunked "near-live" recognition.**
+Whisper is not a streaming model. Cutting at natural pauses gives text a moment after each phrase, keeps
+every request under Whisper's 30 s window, and makes crash recovery per chunk possible. The previous text tail is
+passed in the prompt so chunks stay consistent.
+
+**D5. Vocabulary through the prompt plus safe post-processing.**
+Whisper's prompt has room for about 224 tokens, so starred terms go first (about 600 characters). After
+recognition only safe fixes are applied: the user's explicit correction table, and restoring diacritics when a
+word matches a vocabulary word exactly except for diacritics. Fuzzy matching is deliberately not used: Latvian is
+highly inflected ("lūzums", "lūzuma", "lūzumu"), and fuzzy matching would "correct" valid word forms.
+
+**D6. Spoken punctuation by default.**
+In medical dictation the doctor controls punctuation ("punkts", "komats"). The model's own punctuation is dropped
+in this mode to avoid doubling ("lūzums.. "). An "auto" mode keeps both.
+
+**D7. Vocabulary packs.**
+The shared project serves any specialty: `data/vocab/<specialty>_lv.txt` packs are selectable in Settings;
+a personal list is always added on top. Radiology is the first pack.
+
+**D8. Privacy.**
+No telemetry, no update checks, no network sockets except the localhost engine port. Audio is written to disk
+only until it is recognized (crash safety) and can be disabled (`keep_audio_until_done`). Finished texts are
+kept in a local history of the last 50 dictations in the user profile.
+
+## Memory budget
+
+| Configuration | Model file | Expected VRAM | Expected RAM (app + engine) |
+|---|---|---|---|
+| q8_0, GPU | 1.66 GB | ~2.3-2.8 GB | ~1 GB |
+| q5_0, GPU | 1.08 GB | ~1.7-2.2 GB | ~1 GB |
+| q8_0, CPU fallback | 1.66 GB | 0 | ~2.5-3 GB |
+
+Limits: 6 GB VRAM, 12 GB RAM. Values are estimates until measured with `Latvian-Dictationapp --selftest` on the
+reference PC; results go into this table.
+
+## Data locations
+
+| | Windows | Ubuntu |
+|---|---|---|
+| Program | `C:\Program Files\Latvian-Dictationapp\` | `~/.local/opt/Latvian-Dictationapp/` |
+| Models | `<program>\models\` | `<program>/models/` |
+| User data (settings, personal vocabulary, corrections, journal, logs) | `%APPDATA%\Latvian-Dictationapp\` | `~/.local/share/Latvian-Dictationapp/` |
+
+## Threading
+
+- PortAudio callback thread: copies audio into a queue only.
+- Recorder thread: runs the Segmenter, writes chunk audio to the journal, queues jobs.
+- Transcriber thread: one job at a time (keeps order, bounds GPU memory), emits a Qt signal.
+- GUI thread: text processing, editor, autosave timer, clipboard, paste.

@@ -1,0 +1,95 @@
+from pathlib import Path
+
+import pytest
+
+from latvian_dictationapp.textproc import TextProcessor, build_prompt, load_vocabulary, strip_diacritics
+
+DATA = Path(__file__).resolve().parent.parent / "data"
+
+
+@pytest.fixture
+def tp():
+    return TextProcessor.from_files(DATA / "voice_commands_lv.json", DATA / "corrections_lv.txt",
+                                    DATA / "vocab" / "radiology_lv.txt")
+
+
+def test_spoken_punctuation_and_capitals(tp):
+    out = tp.apply("plaušu lauki bez svaigām infiltratīvām izmaiņām punkts sirds ēna normas robežās punkts")
+    assert out == "Plaušu lauki bez svaigām infiltratīvām izmaiņām. Sirds ēna normas robežās."
+
+
+def test_model_punctuation_removed_in_spoken_mode(tp):
+    out = tp.apply("Šķembains lūzums. Komats bez dislokācijas, punkts.")
+    assert out == "Šķembains lūzums, bez dislokācijas."
+
+
+def test_model_punctuation_kept_in_auto_mode():
+    tp = TextProcessor(punctuation={"punkts": "."}, punctuation_mode="auto")
+    assert tp.apply("Mīkstie audi, bez izmaiņām.") == "Mīkstie audi, bez izmaiņām."
+
+
+def test_new_line_and_paragraph(tp):
+    out = tp.apply("Atradne jauna rindiņa labā plauša bez izmaiņām punkts jauna rindkopa secinājums kols norma")
+    assert out == "Atradne\nLabā plauša bez izmaiņām.\n\nSecinājums: norma"
+
+
+def test_chunks_join_with_spacing_and_case(tp):
+    t = tp.apply("Spondiloze")
+    t = tp.apply("Ar osteofītiem komats", t)
+    t = tp.apply("Diska protrūzija punkts", t)
+    assert t == "Spondiloze ar osteofītiem, diska protrūzija."
+
+
+def test_diacritic_restoration(tp):
+    assert tp.apply("skembains luzums") == "Šķembains lūzums"
+    # words not in the vocabulary are left alone
+    assert tp.apply("lapa") == "Lapa"
+
+
+def test_corrections_table():
+    tp = TextProcessor(corrections=[("medi astinums", "mediastinums")])
+    assert tp.apply("medi astinums nepaplašināts") == "Mediastinums nepaplašināts"
+
+
+def test_actions(tp):
+    t = tp.apply("labās plaušas augšējā daiva punkts kreisā plauša")
+    t = tp.apply("dzēst pēdējo vārdu", t)
+    assert t == "Labās plaušas augšējā daiva. Kreisā"
+    t = tp.apply("dzēst pēdējo teikumu", t)
+    assert t == "Labās plaušas augšējā daiva. "
+    t2 = tp.apply("mīkstie audi bez izmaiņām", t)
+    assert t2 == "Labās plaušas augšējā daiva. Mīkstie audi bez izmaiņām"
+    assert tp.apply("atsaukt", t2) == t
+
+
+def test_brackets_dash_and_numbers(tp):
+    t = tp.apply("izmērs 3,5 cm atvērt iekavas iepriekš 2.8 cm aizvērt iekavas punkts")
+    assert t == "Izmērs 3,5 cm (iepriekš 2.8 cm)."
+    t = tp.apply("L4 defise L5 domuzīme diska trūce")
+    assert t == "L4-L5 – diska trūce"
+
+
+def test_hallucinations_dropped(tp):
+    assert tp.apply("Paldies, ka skatījāties!", "Teksts.") == "Teksts."
+    assert tp.apply("", "Teksts.") == "Teksts."
+
+
+def test_strip_diacritics():
+    assert strip_diacritics("ģķļņšžāēīū") == "gklnszaeiu"
+
+
+def test_prompt_budget_and_priority():
+    vocab = load_vocabulary(DATA / "vocab" / "radiology_lv.txt")
+    p = build_prompt(vocab, max_chars=600, context="Iepriekšējais teksts ir šeit")
+    assert len(p) <= 640
+    assert p.startswith("šķembains lūzums")  # starred first
+    assert p.endswith("teksts ir šeit")
+
+
+def test_packs_merge_personal_first(tmp_path):
+    from latvian_dictationapp.textproc import load_vocabularies
+    mine = tmp_path / "mine.txt"
+    mine.write_text("*mans termins\nšķembains lūzums\n", encoding="utf-8")
+    v = load_vocabularies([mine, DATA / "vocab" / "radiology_lv.txt"])
+    assert v[0] == (True, "mans termins")
+    assert sum(1 for _, t in v if t == "šķembains lūzums") == 1

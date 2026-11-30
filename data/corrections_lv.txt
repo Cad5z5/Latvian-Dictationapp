@@ -1,0 +1,7 @@
+# Labojumu tabula / Correction table
+# Format:  wrong text => right text
+# Matching ignores upper/lower case and is applied to whole words only.
+# Add a line whenever the recognizer keeps making the same mistake.
+# Examples (remove the # to enable):
+# medi astinums => mediastinums
+# pneimo torakss => pneimotorakss

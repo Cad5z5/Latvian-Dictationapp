@@ -1,2 +1,62 @@
 # Latvian-Dictationapp
-Simple, reliable, fully offline Latvian speech-to-text dictation software for users. Built with whisper.cpp and Latvian-optimized models. 
+
+Simple, reliable, fully offline Latvian speech-to-text dictation. Built for medical reporting
+(radiology first), open to every specialty.
+
+*Bezsaistes latviešu valodas diktēšanas programma mediķiem. Runa netiek sūtīta internetā.*
+
+- **Accurate Latvian** with correct diacritics (ā, č, ē, ģ, ī, ķ, ļ, ņ, š, ū, ž), using the
+  University of Latvia AI Lab model [`whisper-large-v3-lv-late-cv19`](https://huggingface.co/AiLab-IMCS-UL/whisper-large-v3-lv-late-cv19)
+  run locally by [whisper.cpp](https://github.com/ggml-org/whisper.cpp).
+- **Offline.** No network access after installation. Audio and text stay on the PC.
+- **Compact.** About 2.5 GB of GPU memory and 1 GB of RAM in normal use, so it fits a 6 GB GPU and 12 GB of RAM.
+  It falls back to the CPU automatically when no GPU is available.
+- **Made for dictation:** a global hotkey (Ctrl+Alt+Space) dictates into any program; Latvian voice commands
+  ("punkts", "komats", "jauna rindiņa", "dzēst pēdējo vārdu"...); medical vocabulary packs; autosave and crash recovery.
+- **Windows 11** installer and **Ubuntu** 22.04/24.04 setup script.
+
+## Quick start
+
+| | |
+|---|---|
+| Windows 11 | Run `Latvian-Dictationapp-<version>-setup.exe` (keep the `.bin` file next to it). See [docs/BUILD.md](docs/BUILD.md) to build it. |
+| Ubuntu | `./scripts/setup_ubuntu.sh` |
+| Check speed and memory | `Latvian-Dictationapp --selftest [recording.wav]` |
+
+How to use it: [docs/USER_GUIDE.md](docs/USER_GUIDE.md) (latviski).
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, data flow, design decisions, memory budget |
+| [docs/BUILD.md](docs/BUILD.md) | Development setup, tests, building the Windows installer and the Ubuntu install |
+| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | Lietotāja ceļvedis: diktēšana, balss komandas, vārdnīcas |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Milestones and planned work |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute code and vocabulary packs |
+| [CHANGELOG.md](CHANGELOG.md) | Release history |
+| [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | Licenses of the model and libraries |
+
+## Repository layout
+
+```
+latvian_dictationapp/   application (Python, PySide6)
+  engine.py             whisper.cpp server process: start, GPU->CPU fallback, transcription
+  audio.py              microphone capture, pause-based chunking
+  textproc.py           voice commands, corrections, diacritics, spacing/capitals
+  journal.py            autosave and crash recovery (SQLite)
+  controller.py         ties everything together
+  desktop.py            global hotkey, paste into other programs
+  ui/                   main window, tray, dialogs
+data/                   default voice commands, correction table, vocabulary packs (data/vocab/)
+scripts/                fetch_assets.py (model + binaries), setup_ubuntu.sh
+packaging/              PyInstaller spec, Inno Setup script, Windows build script
+tests/                  pytest suite
+docs/                   documentation
+```
+
+The model files (1-2 GB) are not stored in git; `scripts/fetch_assets.py` downloads them.
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE). Third-party components: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
