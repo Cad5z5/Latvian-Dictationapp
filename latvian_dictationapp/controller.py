@@ -124,7 +124,7 @@ class Controller(QObject):
         self._done_seq = 0                  # highest chunk whose final text is in the editor
         self._shown = ""                    # editor text including the live preview
         self.recorder = Recorder(self.segmenter, settings.input_device or None,
-                                 keep_last=settings.save_last_recording)
+                                 keep_last=settings.save_last_recording, noise_filter=settings.noise_filter)
         self._chunk_log: list[str] = []     # chunk lengths and raw text of the last recording
         self._jobs: queue.Queue[_Job | None] = queue.Queue()
         self._worker = threading.Thread(target=self._work, daemon=True, name="transcriber")
@@ -394,6 +394,7 @@ class Controller(QObject):
         self.segmenter.on_partial = self._on_partial if s.live_preview else None
         self.segmenter.short_after_frames = int((5.0 if s.short_pauses else 1e9) * 1000 / 30)
         self.recorder.keep_last = s.save_last_recording
+        self.recorder.noise_filter = s.noise_filter
 
     def save_diagnostics(self, dest: Path) -> Path:
         """A zip with the log files, the last recording and its chunk list, for sending to a helper."""

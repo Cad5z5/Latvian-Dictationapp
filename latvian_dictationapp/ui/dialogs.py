@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QTableWidget,
     QTableWidgetItem,
@@ -147,6 +148,13 @@ class SettingsDialog(QDialog):
                               "garākām pauzēm vai ik pēc 20 s.")
         self.short.setChecked(settings.short_pauses)
         form.addRow("", self.short)
+        self.noise = QComboBox()
+        for key, label in (("off", "Izslēgta"), ("gentle", "Viegla (ieteicama)"), ("strong", "Stipra (trokšņainā telpā)")):
+            self.noise.addItem(label, key)
+        self.noise.setCurrentIndex(max(0, self.noise.findData(settings.noise_filter)))
+        self.noise.setToolTip("Noņem dūkoņu un pastāvīgu fona troksni (ventilators, kondicionieris). "
+                              "Runu nemaina. Ja atpazīšana kļūst sliktāka, izslēdziet.")
+        form.addRow("Trokšņu slāpēšana:", self.noise)
         self.keep = QCheckBox("Atcerēties pēdējo ierakstu diagnostikai (tikai šajā datorā)")
         self.keep.setChecked(settings.save_last_recording)
         form.addRow("", self.keep)
@@ -154,9 +162,18 @@ class SettingsDialog(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
+        # many options: scroll on small screens instead of growing taller than the screen
+        inner = QWidget()
+        inner.setLayout(form)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        scroll.setWidget(inner)
         lay = QVBoxLayout(self)
-        lay.addLayout(form)
+        lay.addWidget(scroll)
         lay.addWidget(buttons)
+        avail = self.screen().availableGeometry().height() if self.screen() else 800
+        self.resize(760, min(inner.sizeHint().height() + 70, int(avail * 0.85)))
 
     def apply(self) -> tuple[bool, bool]:
         """Write values into settings. Returns (engine_restart_needed, rules_reload_needed)."""
@@ -183,6 +200,7 @@ class SettingsDialog(QDialog):
         s.live_preview = self.preview.isChecked()
         s.short_pauses = self.short.isChecked()
         s.save_last_recording = self.keep.isChecked()
+        s.noise_filter = self.noise.currentData()
         s.save()
         return old != (s.model, s.use_gpu, s.threads), rules_old != (s.punctuation_mode, s.voice_commands,
                                                                        s.vocab_packs, s.numbers_to_digits)
