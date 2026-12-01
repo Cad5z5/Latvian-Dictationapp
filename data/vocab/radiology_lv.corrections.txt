@@ -28,3 +28,4 @@ hipertrūzij* => hipertrofij*
 šmorļa => Šmorļa
 ct => CT
 mr => MR
+spondilartroz* => spondiloartroz*

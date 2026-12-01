@@ -156,7 +156,7 @@ def test_radiology_pack_corrections(auto):
         "Abpusēji processus uncinatus. Sfenoidālie dobumi pneimatizēti, sfenoetmoidālais recess brīvs. "
         "Augšžokļa dobumi. Olfaktorās bedres asimetriskas dēļ crista galli deviācijas. "
         "CT mugurkaula jostas daļai no Th12 līdz S3 līmenim. Neliela Šmorļa trūce. "
-        "Starpskriemeļu atveres brīvas. L2 retrolistēze 3 mm. Dzelteno saišu hipertrofijas.")
+        "Starpskriemeļu atveres brīvas. L2 retrolistēze 3 mm. Dzelteno saišu hipertrofijas. Spondiloartrozes dēļ.")
 
 
 def test_number_ranges_keep_their_hyphen(tp):
