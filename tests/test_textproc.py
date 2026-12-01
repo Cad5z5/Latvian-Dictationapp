@@ -151,7 +151,7 @@ def test_radiology_pack_corrections(auto):
     raw = ("Abpusēji procesus un cinatus. Svenoidālie dobumi pneimatizēti, svenoetmoidālais recess brīvs. "
            "Augšokļa dobumi. Olfakti faktorās bedres asimetriskas dēļ krista gali deviācijas. "
            "Ct mugurkaulu jostas daļai no TH12 līdz S3 līmenim. Neliela šmorļa trūce. "
-           "Starp skriemeļu atveres brīvas. L2 retro listēze 3 mm. Dzelteno saišu hipertrūzija trofijas.")
+           "Starp skriemeļu atveres brīvas. L2 retro listēze 3 mm. Dzelteno saišu hipertrūzija trofijas. Spondilartrozes dēļ.")
     assert auto.apply(raw) == (
         "Abpusēji processus uncinatus. Sfenoidālie dobumi pneimatizēti, sfenoetmoidālais recess brīvs. "
         "Augšžokļa dobumi. Olfaktorās bedres asimetriskas dēļ crista galli deviācijas. "
