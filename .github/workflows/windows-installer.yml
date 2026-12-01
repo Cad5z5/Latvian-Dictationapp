@@ -58,6 +58,29 @@ jobs:
           ./packaging/build_windows.ps1 @a
           Get-ChildItem dist -File | Format-Table Name, Length
 
+      - name: Install and self-test the installer (CPU, synthetic audio)
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist\*-setup.exe | Select-Object -First 1
+          $p = Start-Process $setup.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/LOG=install.log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 40; throw "setup failed: $($p.ExitCode)" }
+          $app = "$env:ProgramFiles\Latvian-Dictationapp"
+          Get-ChildItem "$app\models" | Format-Table Name, Length
+          if (-not (Test-Path "$app\models\ggml-model-q8_0.bin")) { throw "model was not copied next to the program" }
+          $exe = "$app\Latvian-Dictationapp.exe"
+          $t = Start-Process $exe -ArgumentList "--selftest","--cpu" -Wait -PassThru
+          $logs = "$env:APPDATA\Latvian-Dictationapp\logs"
+          Get-ChildItem $logs | Format-Table Name, Length
+          Get-ChildItem "$logs\selftest-*.txt" | ForEach-Object { Get-Content $_ }
+          if ($t.ExitCode -ne 0) { Get-Content "$logs\*.log" -Tail 60; throw "self-test failed: $($t.ExitCode)" }
+          # the window itself: start, wait for the engine, quit
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $g = Start-Process $exe -PassThru
+          Start-Sleep 45
+          Get-Content "$logs\app.log" -Tail 30
+          if (-not (Select-String -Path "$logs\app.log" -Pattern "engine ready" -Quiet)) { throw "app window did not get the engine ready" }
+          Stop-Process -Id $g.Id -Force -ErrorAction SilentlyContinue
+
       - name: Upload Store package (for Partner Center)
         if: hashFiles('dist/*.msix') != ''
         uses: actions/upload-artifact@v4
