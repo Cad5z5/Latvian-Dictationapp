@@ -6,6 +6,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Fixed
+- Made-up sentences from a click or breath at the start of recording are dropped (too many words for the audio length).
+- Closing the terminal or logging out quits cleanly, so the dictation goes to history instead of crash recovery.
 - Linux: the speech engine was killed about a second after it started (it was tied to a short-lived thread),
   so the first phrase of every session waited for a restart. The engine now starts from a long-lived thread.
 - After *Sistēmas pārbaude* the app's engine is started again (it stayed stopped until the next chunk).

@@ -87,3 +87,11 @@ def test_partials_while_speaking_and_unique_seq_across_recordings():
     assert parts[1][1] > parts[0][1]  # growing audio of the same chunk
     seqs = [c.seq for c in chunks]
     assert len(seqs) == len(set(seqs))
+
+
+def test_implausible_short_chunks():
+    from latvian_dictationapp.controller import implausible
+    assert implausible("Un tās ir mūsu dzīvnieki.", 0.8)
+    assert not implausible("Punkts.", 0.5)
+    assert not implausible("Bez dinamikas.", 0.9)
+    assert not implausible("Deguna starpsiena bez būtiskas deviācijas un vēl daži vārdi", 6.0)

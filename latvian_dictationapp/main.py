@@ -90,6 +90,17 @@ def main(argv: list[str] | None = None) -> int:
     win.offer_recovery()
     if msg == b"toggle":
         win.toggle_from_cli()
+    # Closing the terminal or logging out sends SIGHUP/SIGTERM: quit cleanly so the dictation is saved
+    # to history instead of being offered for crash recovery next time.
+    import signal as _signal
+
+    from PySide6.QtCore import QTimer
+    for sig in ("SIGTERM", "SIGHUP", "SIGINT"):
+        if hasattr(_signal, sig):
+            _signal.signal(getattr(_signal, sig), lambda *_: QTimer.singleShot(0, win.quit))
+    tick = QTimer()
+    tick.start(500)  # lets Python run its signal handlers while Qt's loop is waiting
+    tick.timeout.connect(lambda: None)
     rc = app.exec()
     win._shutdown()
     return rc

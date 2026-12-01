@@ -33,7 +33,7 @@ class Segmenter:
 
     def __init__(self, silence_ms: int = 700, max_chunk_s: float = 25.0, min_speech_ms: int = 300,
                  preroll_ms: int = 300, on_chunk: Callable[[Chunk], None] | None = None,
-                 short_pause_ms: int = 300, short_pause_after_s: float = 5.0,
+                 short_pause_ms: int = 240, short_pause_after_s: float = 5.0,
                  on_partial: Callable[[int, bytes], None] | None = None, partial_every_s: float = 1.0) -> None:
         self.silence_frames = max(1, silence_ms // 30)
         self.max_frames = int(max_chunk_s * 1000 / 30)
@@ -67,7 +67,7 @@ class Segmenter:
         if rms < thr:  # update noise floor only on quiet frames
             self._noise = 0.95 * self._noise + 0.05 * rms
             return False
-        if self._in_speech and rms < 0.15 * self._speech_level:
+        if self._in_speech and rms < 0.2 * self._speech_level:
             # far quieter than the voice: a pause between words, even if the room is noisy
             return False
         self._speech_level = max(rms, 0.97 * self._speech_level + 0.03 * rms) if self._speech_level else rms
