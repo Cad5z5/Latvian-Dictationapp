@@ -32,6 +32,7 @@ How to use it: [docs/USER_GUIDE.md](docs/USER_GUIDE.md) (latviski).
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, data flow, design decisions, memory budget |
 | [docs/BUILD.md](docs/BUILD.md) | Development setup, tests, building the Windows installer and the Ubuntu install |
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | Lietotāja ceļvedis: diktēšana, balss komandas, vārdnīcas |
+| [docs/WINDOWS_QUICKSTART_LV.md](docs/WINDOWS_QUICKSTART_LV.md) | Uzstādīšana Windows 11 datorā ārstam (latviski) |
 | [docs/WINDOWS_TEST_GUIDE.md](docs/WINDOWS_TEST_GUIDE.md) | Step-by-step: download, install and run the system check on Windows |
 | [docs/SIGNING_AND_STORE.md](docs/SIGNING_AND_STORE.md) | Code signing, Smart App Control and the Microsoft Store |
 | [docs/PRIVACY.md](docs/PRIVACY.md) | Privacy policy (no network, no telemetry) |
