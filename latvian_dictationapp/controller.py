@@ -51,6 +51,8 @@ class Controller(QObject):
         self.settings = settings
         self.engine: WhisperServerEngine | None = None
         self.engine_ready = False
+        self._engine_thread: threading.Thread | None = None
+        self._engine_requests: queue.Queue[bool] = queue.Queue()
         ud = config.user_dir()
         self.journal = Journal(ud / "journal.sqlite3", ud / "recovery", keep_audio=settings.keep_audio_until_done)
         self.vocab_path = config.user_file("medical_terms_lv.txt")
@@ -106,7 +108,17 @@ class Controller(QObject):
     # ---------------------------------------------------------------- engine
     def start_engine(self) -> None:
         self.engine_ready = False
-        threading.Thread(target=self._start_engine, daemon=True, name="engine-start").start()
+        if self._engine_thread is None:
+            # One long-lived thread starts the engine. On Linux the server is tied to the thread that
+            # started it (PR_SET_PDEATHSIG fires when that *thread* exits), so a short-lived starter
+            # thread got the server killed ~1 s after it was ready.
+            self._engine_thread = threading.Thread(target=self._engine_loop, daemon=True, name="engine")
+            self._engine_thread.start()
+        self._engine_requests.put(True)
+
+    def _engine_loop(self) -> None:
+        while self._engine_requests.get():
+            self._start_engine()
 
     def _start_engine(self) -> None:
         s = self.settings
@@ -147,6 +159,7 @@ class Controller(QObject):
         if self.recording:
             self.recorder.stop()
         self._jobs.put(None)
+        self._engine_requests.put(False)
         if self.session_id is not None:
             self.journal.finish(self.session_id, self.text)
             self.session_id = None

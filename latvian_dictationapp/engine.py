@@ -102,6 +102,8 @@ class _WinJob:
 
 
 def _linux_pdeathsig() -> None:  # runs in the child before exec
+    # Fires when the *thread* that started the child exits, not only the process:
+    # start the engine from a thread that lives as long as the app (see Controller.start_engine).
     try:
         import ctypes
         ctypes.CDLL("libc.so.6").prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG

@@ -50,3 +50,36 @@ def test_real_server_roundtrip(tmp_path):
         eng.stop()
     assert not eng.running
     assert (tmp_path / "whisper-server.log").exists()
+
+
+@needs_server
+def test_engine_started_by_controller_stays_alive(tmp_path, monkeypatch):
+    # regression: the server was started from a short-lived thread and died with it (PR_SET_PDEATHSIG)
+    import time
+
+    from PySide6.QtWidgets import QApplication
+
+    models = tmp_path / "install" / "models"
+    models.mkdir(parents=True)
+    (models / "ggml-model-q8_0.bin").symlink_to(Path(MODEL).resolve())
+    monkeypatch.setenv("LVDICT_HOME", str(tmp_path / "install"))
+    monkeypatch.setenv("LVDICT_USER_DIR", str(tmp_path / "user"))
+    monkeypatch.setenv("LVDICT_WHISPER_SERVER", str(Path(SERVER).resolve()))
+    from latvian_dictationapp import config
+    from latvian_dictationapp.controller import Controller
+
+    app = QApplication.instance() or QApplication([])
+    s = config.Settings()
+    s.use_gpu, s.beam_size = False, 1
+    ctl = Controller(s)
+    try:
+        ctl.start_engine()
+        t0 = time.time()
+        while not ctl.engine_ready and time.time() - t0 < 60:
+            app.processEvents()
+            time.sleep(0.1)
+        assert ctl.engine_ready
+        time.sleep(2.5)
+        assert ctl.engine.running
+    finally:
+        ctl.shutdown()

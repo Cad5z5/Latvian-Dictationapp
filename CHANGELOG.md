@@ -6,6 +6,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Fixed
+- Linux: the speech engine was killed about a second after it started (it was tied to a short-lived thread),
+  so the first phrase of every session waited for a restart. The engine now starts from a long-lived thread.
 - After *Sistēmas pārbaude* the app's engine is started again (it stayed stopped until the next chunk).
 - Chunk numbers no longer restart with each recording, so a second recording no longer overwrites the first
   one's crash-recovery entries.
