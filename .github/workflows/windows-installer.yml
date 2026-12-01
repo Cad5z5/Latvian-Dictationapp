@@ -51,9 +51,10 @@ jobs:
       - name: Build
         shell: pwsh
         run: |
-          $a = @("-BuildBootloader")
-          if ("${{ inputs.with_q5 }}" -eq "true") { $a += "-WithQ5" }
-          if ("${{ github.event_name }}" -ne "workflow_dispatch" -or "${{ inputs.msix }}" -eq "true") { $a += "-Msix" }
+          # a hashtable: splatting an array would pass "-Msix" as a plain string, not a switch
+          $a = @{ BuildBootloader = $true }
+          if ("${{ inputs.with_q5 }}" -eq "true") { $a.WithQ5 = $true }
+          if ("${{ github.event_name }}" -ne "workflow_dispatch" -or "${{ inputs.msix }}" -eq "true") { $a.Msix = $true }
           ./packaging/build_windows.ps1 @a
           Get-ChildItem dist -File | Format-Table Name, Length
 
