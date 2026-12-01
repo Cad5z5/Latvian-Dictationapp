@@ -37,7 +37,7 @@ Rules that do not change:
 The GitHub workflow **Windows installer** passes the secret `SIGNTOOL_ARGS` and the repository variables
 `MSIX_*` through when they exist.
 
-## Route A: Microsoft Store, step by step (for Jo)
+## Route A: Microsoft Store, step by step (for the maintainer)
 
 You do this once. It takes about 30 minutes plus Microsoft's review (usually 1–3 working days).
 

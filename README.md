@@ -1,5 +1,11 @@
 # Latvian-Dictationapp
 
+> **Early alpha, work in progress. Not a medical device.** Every transcript must be checked by a qualified
+> person before use. Provided "AS IS" with no warranty, support or update obligation; see [DISCLAIMER.md](DISCLAIMER.md).
+>
+> **Agrīna alfa versija. Nav medicīniska ierīce.** Katrs teksts pirms lietošanas ir jāpārbauda.
+> Bez garantijām, atbalsta vai atjauninājumu saistībām, sk. [DISCLAIMER.md](DISCLAIMER.md).
+
 Simple, reliable, fully offline Latvian speech-to-text dictation. Built for medical reporting
 (radiology first), open to every specialty.
 
@@ -61,6 +67,11 @@ docs/                   documentation
 
 The model files (1-2 GB) are not stored in git; `scripts/fetch_assets.py` downloads them.
 
-## License
+## License and credits
 
-Apache License 2.0, see [LICENSE](LICENSE). Third-party components: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Apache License 2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). Third-party components and the speech model
+keep their own licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The speech model is the work of the
+AI Lab of the University of Latvia ([AiLab.lv](https://ailab.lv)); speech recognition runs on
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp).
+
+This is a personal project shared as is. There is no maintenance or support commitment; forks are welcome.

@@ -15,7 +15,7 @@
 - Mikrofons (austiņas ar mikrofonu dod labāko rezultātu).
 - Ieteicama **NVIDIA** videokarte (piem., GTX 1660 vai jaunāka). Bez tās programma strādā uz procesora:
   teksts parādās tikai pēc katras frāzes, un vecākā datorā tas var būt lēnāk par runu.
-- Divi faili, ko jums iedos Jo (zibatmiņā vai saitē):
+- Divi faili, ko jums iedos programmas nodevējs (zibatmiņā vai saitē):
   - `Latvian-Dictationapp-0.1.0-setup.exe` (programma, ~0,4 GB)
   - `ggml-model-q8_0.bin` (runas modelis, ~1,7 GB)
 
@@ -80,7 +80,7 @@ Kā izslēgt (ja izlēmāt par B):
 2. Ja Windows jautā par **mikrofona** atļauju, atļaujiet.
 3. Izvēlnē **Palīdzība** → **Sistēmas pārbaude (ātrums un atmiņa)…**
 4. Noklikšķiniet **Pārbaudīt ar manu balsi (20 s)** un skaļi nolasiet slīprakstā redzamo tekstu.
-5. Pēc apmēram minūtes noklikšķiniet **Kopēt rezultātu** un nosūtiet to Jo (piem., e-pastā ar **Ctrl+V**).
+5. Pēc apmēram minūtes noklikšķiniet **Kopēt rezultātu** un nosūtiet to programmas nodevējam (piem., e-pastā ar **Ctrl+V**).
    Tas palīdz pārliecināties, ka viss strādā pareizi šajā datorā.
 
 ## 6. solis. Diktēšana
@@ -100,16 +100,16 @@ Kā izslēgt (ja izlēmāt par B):
 | Ko redzat | Ko darīt |
 |---|---|
 | "Lietojumprogrammu kontroles politika bloķēja šo failu" / *An Application Control policy has blocked this file* | Viedā lietotņu kontrole ir ieslēgta. Skatiet 2. soli. |
-| Microsoft Defender ziņo par vīrusu iestatīšanas failā | Visticamāk, kļūdaina trauksme jaunai, neparakstītai programmai. **Neizslēdziet Defender.** Nepalaidiet failu, uzņemiet ekrānuzņēmumu (**Windows + Shift + S**) un nosūtiet Jo. |
+| Microsoft Defender ziņo par vīrusu iestatīšanas failā | Visticamāk, kļūdaina trauksme jaunai, neparakstītai programmai. **Neizslēdziet Defender.** Nepalaidiet failu, uzņemiet ekrānuzņēmumu (**Windows + Shift + S**) un nosūtiet programmas nodevējam. |
 | Zilais logs bez pogas **Tik un tā palaist** | Vispirms noklikšķiniet **Papildinformācija**. |
 | Uzstādītājs saka, ka modelis nav atrasts | Programma to pajautās pirmajā palaišanā: **Labi**, izvēlieties `ggml-model-q8_0.bin`, **Atvērt**, pagaidiet minūti. |
-| Apakšā sarkans teksts vai "Runas dzinējs nestartēja" | Ekrānuzņēmums un nosūtiet Jo. |
+| Apakšā sarkans teksts vai "Runas dzinējs nestartēja" | Ekrānuzņēmums un nosūtiet programmas nodevējam. |
 | Runājot nekas nenotiek | Pārbaudiet mikrofonu: **Rīki → Iestatījumi → Mikrofons**, izvēlieties savu, **Saglabāt**. |
 | Teksts parādās ļoti lēni | Visticamāk, datoram nav NVIDIA kartes (apakšā "CPU"). Runājiet īsākās frāzēs ar pauzēm. |
 
 ---
 
-## Jo: kā sagatavot failus ārstam
+## Programmas nodevējam: kā sagatavot failus
 
 1. Atveriet **https://github.com/Cad5z5/Latvian-Dictationapp/releases/tag/test-build** (pierakstījies GitHub).
 2. Sadaļā **Assets** lejupielādējiet abus failus: `…-setup.exe` un `ggml-model-q8_0.bin`.

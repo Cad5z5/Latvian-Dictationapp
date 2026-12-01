@@ -3,6 +3,10 @@
 Contributions of any kind are welcome: code, vocabulary packs for other specialties, voice commands,
 documentation, test recordings, bug reports.
 
+Please note: this is a personal project shared as is. Issues and pull requests may not get an answer, and
+there is no release schedule. If you need something changed, forking the repository and continuing in your own
+direction is perfectly fine and encouraged (Apache-2.0 allows it; keep the LICENSE and NOTICE files).
+
 ## Ground rules
 
 - **Never commit patient data.** Test recordings and texts must be synthetic or fully anonymized.
