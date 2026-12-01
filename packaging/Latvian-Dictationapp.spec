@@ -18,6 +18,6 @@ a = Analysis(
 )
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Latvian-Dictationapp",
-          console=False, icon=str(root / "packaging" / "app.ico") if (root / "packaging" / "app.ico").exists() else None,
+          console=False, icon=str(root / "build" / "icons" / "app.ico") if (root / "build" / "icons" / "app.ico").exists() else None,
           version=None)
 coll = COLLECT(exe, a.binaries, a.datas, name="Latvian-Dictationapp")

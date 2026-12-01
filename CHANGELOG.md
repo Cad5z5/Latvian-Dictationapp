@@ -15,9 +15,17 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Report templates by voice ("veidne krūškurvis norma"), editable in *Medicīniskā vārdnīca → Veidnes*.
 - Push-to-talk: hold a key or a foot pedal to dictate.
 - `--evaluate FOLDER`: WER, CER and vocabulary-term recall on test recordings.
+- Microsoft Store package (`build_windows.ps1 -Msix`), Store and signing guide (`docs/SIGNING_AND_STORE.md`), privacy policy (`docs/PRIVACY.md`).
+- Optional code signing of every program file, `setup.exe` and the uninstaller (`SIGNTOOL_ARGS`, `packaging/sign.ps1`).
+- PyInstaller launcher compiled from source (`-BuildBootloader`) to avoid antivirus false alarms.
+- The app asks for the model file on first start if it is missing, and copies it into the user profile.
+- App icon and Store logos generated at build time (`packaging/make_icons.py`).
 
 ### Changed
 - Installer wizard in English (Inno Setup has no official Latvian translation).
+- Windows download is now one `setup.exe` (~0.8 GB) plus the plain model file next to it, published on a
+  GitHub pre-release `test-build`. No 2 GB zip and no split `-1.bin` any more (Smart App Control blocked the
+  zip tools).
 
 ## [0.1.0] - 2026-11-30
 

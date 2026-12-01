@@ -93,3 +93,19 @@ def test_vocabulary_dialog_saves_templates(tmp_path, monkeypatch):
     ctl.reload_text_rules()
     assert ctl.proc.apply("veidne tests") == "Testa teksts."
     ctl.shutdown()
+
+
+def test_import_model_makes_it_findable(tmp_path, monkeypatch):
+    monkeypatch.setenv("LVDICT_USER_DIR", str(tmp_path / "user"))
+    monkeypatch.setenv("LVDICT_HOME", str(tmp_path / "install"))
+    from latvian_dictationapp import config
+    from latvian_dictationapp.controller import Controller
+
+    src = tmp_path / "dl" / "ggml-model-q8_0.bin"
+    src.parent.mkdir()
+    src.write_bytes(b"x" * 1024)
+    assert config.find_model("q8_0") is None
+    ctl = Controller(config.Settings())
+    dst = ctl.import_model(src)
+    assert config.find_model("q8_0") == dst
+    ctl.shutdown()

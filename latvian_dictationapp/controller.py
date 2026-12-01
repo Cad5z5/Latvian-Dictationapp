@@ -36,6 +36,7 @@ class _Job:
 
 class Controller(QObject):
     engine_state = Signal(str, bool)        # message, ready
+    model_missing = Signal()
     recording_changed = Signal(bool)
     text_changed = Signal(str)              # full editor text
     busy_changed = Signal(int)              # chunks waiting for recognition
@@ -106,7 +107,8 @@ class Controller(QObject):
             self.engine_state.emit("Nav atrasts whisper-server (whisper.cpp). Pārinstalējiet programmu.", False)
             return
         if not model:
-            self.engine_state.emit("Nav atrasts runas modelis (models/ggml-model-q8_0.bin).", False)
+            self.engine_state.emit("Nav atrasts runas modelis (ggml-model-q8_0.bin).", False)
+            self.model_missing.emit()
             return
         self.engine_state.emit(f"Ielādē modeli {model.name}…", False)
         try:
@@ -120,6 +122,17 @@ class Controller(QObject):
         except (EngineError, OSError) as e:
             log.exception("engine start failed")
             self.engine_state.emit(f"Runas dzinējs nestartēja: {e}", False)
+
+    def import_model(self, src: Path) -> Path:
+        """Copy a model file chosen by the user into the user's models folder."""
+        import shutil
+        name = src.name if src.name in config.MODELS.values() else config.MODELS["q8_0"]
+        dst_dir = config.user_dir() / "models"
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        tmp = dst_dir / (name + ".part")
+        shutil.copyfile(src, tmp)
+        tmp.replace(dst_dir / name)
+        return dst_dir / name
 
     def shutdown(self) -> None:
         if self.recording:

@@ -8,7 +8,7 @@ Latvian-Dictationapp is licensed under Apache-2.0. It uses and, in the installer
 | OpenAI Whisper large-v3 (base model of the above) | | MIT |
 | whisper.cpp / ggml (ggml-org) v1.9.2 | Speech recognition engine (`whisper-server`) | MIT |
 | NVIDIA CUDA runtime, cuBLAS, NVRTC (shipped inside the whisper.cpp Windows build) | GPU acceleration | NVIDIA CUDA Toolkit EULA, redistributable components |
-| Microsoft Visual C++ 2015-2022 Redistributable | C++ runtime for whisper.cpp on Windows | Microsoft Software License Terms (redistributable) |
+| Microsoft Visual C++ 2015-2022 Redistributable | C++ runtime for whisper.cpp on Windows | Microsoft Software License Terms (redistributable). The installer runs `vc_redist.x64.exe`; the Store package (MSIX) carries the runtime DLLs app-locally, as the license allows |
 | Qt for Python / PySide6 (The Qt Company) | User interface | LGPL-3.0 (used as unmodified, replaceable shared libraries) |
 | pynput | Global hotkey, keyboard input | LGPL-3.0 |
 | python-sounddevice, PortAudio | Microphone input | MIT |

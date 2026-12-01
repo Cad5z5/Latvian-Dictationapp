@@ -32,7 +32,7 @@ Status legend: ✅ done · 🔄 in progress · ⏳ planned
 - ⏳ Hotkey recorder in Settings instead of a text field
 - ⏳ Microphone level calibration and noise warning
 - ✅ Foot pedal support (pedals that send a key work with push-to-talk)
-- ⏳ Code signing of the Windows installer (avoids SmartScreen warnings)
+- ⏳ Smart App Control: Microsoft Store package (build ready, needs a Partner Center account) and code signing of the direct download (SignPath or own certificate); see docs/SIGNING_AND_STORE.md
 
 ## M4. Community and specialties ⏳
 

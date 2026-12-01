@@ -129,6 +129,7 @@ class MainWindow(QMainWindow):
 
         # ---------------------------------------------------------- wiring
         ctl.engine_state.connect(self._engine_state)
+        ctl.model_missing.connect(self._ask_for_model)
         ctl.recording_changed.connect(self._recording_changed)
         ctl.text_changed.connect(self._set_text)
         ctl.busy_changed.connect(self._busy)
@@ -162,6 +163,33 @@ class MainWindow(QMainWindow):
     def _engine_state(self, msg: str, ready: bool) -> None:
         self.engine_lbl.setText(msg)
         self.engine_lbl.setStyleSheet("" if ready or "Ielādē" in msg else "color:#c62828;")
+
+    def _ask_for_model(self) -> None:
+        r = QMessageBox.question(
+            self, "Runas modelis nav atrasts",
+            "Runas modeļa fails nav atrasts.\n\nJa esat to lejupielādējis (ggml-model-q8_0.bin, apmēram 1,7 GB), "
+            "nospiediet „Jā” un izvēlieties to. Programma to nokopēs un turpmāk izmantos.",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+        if r != QMessageBox.Yes:
+            return
+        from PySide6.QtWidgets import QFileDialog
+        path, _ = QFileDialog.getOpenFileName(self, "Izvēlieties runas modeli", "",
+                                              "Whisper modelis (ggml-model-*.bin);;Visi faili (*)")
+        if not path:
+            return
+        from pathlib import Path
+        src = Path(path)
+        if src.stat().st_size < 500 * 2**20:
+            QMessageBox.warning(self, "Nepareizs fails", "Šis fails ir par mazu, lai būtu runas modelis.")
+            return
+        self.engine_lbl.setText("Kopē modeli…")
+        QApplication.processEvents()
+        try:
+            self.ctl.import_model(src)
+        except OSError as e:
+            QMessageBox.warning(self, "Kļūda", f"Neizdevās nokopēt modeli: {e}")
+            return
+        self.ctl.start_engine()
 
     def _recording_changed(self, on: bool) -> None:
         self.rec_btn.setChecked(on)

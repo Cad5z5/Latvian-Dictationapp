@@ -19,7 +19,7 @@ Simple, reliable, fully offline Latvian speech-to-text dictation. Built for medi
 
 | | |
 |---|---|
-| Windows 11 | Run `Latvian-Dictationapp-<version>-setup.exe` (keep the `.bin` file next to it). See [docs/BUILD.md](docs/BUILD.md) to build it. |
+| Windows 11 | Download `Latvian-Dictationapp-<version>-setup.exe` and `ggml-model-q8_0.bin` into one folder and run the setup ([step by step](docs/WINDOWS_TEST_GUIDE.md)). Smart App Control: see [docs/SIGNING_AND_STORE.md](docs/SIGNING_AND_STORE.md). |
 | Ubuntu | `./scripts/setup_ubuntu.sh` |
 | Check speed and memory | In the app: *Palīdzība → Sistēmas pārbaude*, or `Latvian-Dictationapp --selftest [recording.wav]` |
 
@@ -33,6 +33,8 @@ How to use it: [docs/USER_GUIDE.md](docs/USER_GUIDE.md) (latviski).
 | [docs/BUILD.md](docs/BUILD.md) | Development setup, tests, building the Windows installer and the Ubuntu install |
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | Lietotāja ceļvedis: diktēšana, balss komandas, vārdnīcas |
 | [docs/WINDOWS_TEST_GUIDE.md](docs/WINDOWS_TEST_GUIDE.md) | Step-by-step: download, install and run the system check on Windows |
+| [docs/SIGNING_AND_STORE.md](docs/SIGNING_AND_STORE.md) | Code signing, Smart App Control and the Microsoft Store |
+| [docs/PRIVACY.md](docs/PRIVACY.md) | Privacy policy (no network, no telemetry) |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Milestones and planned work |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute code and vocabulary packs |
 | [CHANGELOG.md](CHANGELOG.md) | Release history |

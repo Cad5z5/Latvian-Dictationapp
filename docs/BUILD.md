@@ -90,11 +90,19 @@ Steps: virtual environment, tests, PyInstaller (`packaging/Latvian-Dictationapp.
 whisper.cpp v1.9.2 CUDA build and VC++ runtime (`scripts/fetch_assets.py`), Inno Setup
 (`packaging/installer.iss`).
 
-Output in `dist/`: `Latvian-Dictationapp-<version>-setup.exe` plus `...-setup-1.bin`. The installer is over
-2 GB, so Inno Setup splits it; keep both files in the same folder. The installer works without internet.
+Other switches: `-BuildBootloader` (compile PyInstaller's launcher, fewer antivirus false alarms), `-Msix`
+(Microsoft Store package), `-SkipTests`.
+
+Output in `dist/`: `Latvian-Dictationapp-<version>-setup.exe` (~0.8 GB, program, engine, VC++ runtime) and
+`ggml-model-q8_0.bin`. The setup copies the model when it sits in the same folder; otherwise the app asks for it
+on first start. With `-Msix` also `Latvian-Dictationapp-<version>.msix`. The installer works without internet.
 
 Alternatively run the **Windows installer** GitHub Actions workflow (Actions tab, "Run workflow"), add the label
-`build-installer` to a pull request, or push a tag `v*`, which also attaches the installer to a GitHub Release.
+`build-installer` to a pull request, or push a tag `v*`. Test builds replace the pre-release `test-build`
+(plain files, no zip); tags attach the files to a GitHub Release.
+
+Signing and the Store: [SIGNING_AND_STORE.md](SIGNING_AND_STORE.md). Unsigned builds are blocked by Windows
+Smart App Control.
 
 ## Ubuntu 22.04 / 24.04
 
