@@ -50,7 +50,8 @@ class SettingsDialog(QDialog):
         form.addRow("", self.gpu)
 
         self.threads = QSpinBox()
-        self.threads.setRange(1, 32)
+        self.threads.setRange(0, 32)
+        self.threads.setSpecialValueText("automātiski")
         self.threads.setValue(settings.threads)
         form.addRow("CPU pavedieni:", self.threads)
 

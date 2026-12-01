@@ -33,3 +33,12 @@ def test_no_audio_kept_when_disabled(tmp_path):
     sid = j.start_session("x")
     assert j.add_chunk(sid, 1, b"\x00" * 100) is None
     assert not (tmp_path / "audio").exists()
+
+
+def test_auto_threads(monkeypatch):
+    from latvian_dictationapp import config
+    assert config.auto_threads(3) == 3
+    monkeypatch.setattr(config.os, "cpu_count", lambda: 4)
+    assert config.auto_threads(0) == 4
+    monkeypatch.setattr(config.os, "cpu_count", lambda: 16)
+    assert config.auto_threads(0) == 8

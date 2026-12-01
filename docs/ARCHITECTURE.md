@@ -91,7 +91,17 @@ kept in a local history of the last 50 dictations in the user profile.
 | q5_0, GPU | 1.08 GB | ~1.7-2.2 GB | ~1 GB |
 | q8_0, CPU fallback | 1.66 GB | 0 | ~2.5-3 GB |
 
-Limits: 6 GB VRAM, 12 GB RAM. Values are estimates until measured with `Latvian-Dictationapp --selftest` on the
+Measured 2026-12-01 on an Ubuntu 24.04 PC (RTX 3060 12 GB, 16 threads, whisper.cpp v1.9.2 CUDA build, q8_0,
+synthetic 10 s audio):
+
+| Configuration | Load | Speed | VRAM (engine) | RAM peak |
+|---|---|---|---|---|
+| q8_0, GPU | 2.8 s | 29× real time | 2721 MiB | 597 MiB |
+| q8_0, CPU, 4 threads, beam 5 | 1.3 s | 0.7× real time | 0 | 2827 MiB |
+
+CPU threads now default to automatic (all threads up to 4, else threads − 2, at most 8).
+
+Limits: 6 GB VRAM, 12 GB RAM. The reference-PC values are still estimates until measured with `Latvian-Dictationapp --selftest` on the
 reference PC; results go into this table.
 
 ## Data locations

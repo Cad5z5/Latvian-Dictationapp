@@ -22,6 +22,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - App icon and Store logos generated at build time (`packaging/make_icons.py`).
 
 ### Changed
+- CPU threads default to automatic instead of 4 (CPU mode was slower than real time on a 16-thread PC).
 - Installer wizard in English (Inno Setup has no official Latvian translation).
 - Windows download is now one `setup.exe` (~0.8 GB) plus the plain model file next to it, published on a
   GitHub pre-release `test-build`. No 2 GB zip and no split `-1.bin` any more (Smart App Control blocked the

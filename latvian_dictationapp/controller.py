@@ -114,7 +114,7 @@ class Controller(QObject):
         try:
             if self.engine:
                 self.engine.stop()
-            self.engine = WhisperServerEngine(server, model, use_gpu=s.use_gpu, threads=s.threads,
+            self.engine = WhisperServerEngine(server, model, use_gpu=s.use_gpu, threads=config.auto_threads(s.threads),
                                               beam_size=s.beam_size, log_dir=config.user_dir() / "logs")
             device = self.engine.start()
             self.engine_ready = True

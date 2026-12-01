@@ -109,11 +109,20 @@ def pack_title(path: Path) -> str:
         return path.stem
 
 
+def auto_threads(requested: int = 0) -> int:
+    """CPU threads for the engine. 0 = automatic: all threads on small CPUs, otherwise leave two
+    for the app and the system; whisper.cpp gains little beyond 8."""
+    if requested > 0:
+        return requested
+    n = os.cpu_count() or 4
+    return n if n <= 4 else min(n - 2, 8)
+
+
 @dataclass
 class Settings:
     model: str = "q8_0"            # q8_0 | q5_0
     use_gpu: bool = True
-    threads: int = 4
+    threads: int = 0  # 0 = automatic (see auto_threads)
     input_device: str = ""         # sounddevice name, "" = default
     punctuation_mode: str = "spoken"  # spoken | auto
     voice_commands: bool = True
