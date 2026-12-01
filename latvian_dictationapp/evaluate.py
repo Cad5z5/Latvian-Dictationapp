@@ -10,17 +10,22 @@ Reports per case and overall:
   WER   word error rate after lowercasing and removing punctuation
   CER   character error rate (shows diacritic errors: "lūzums" vs "luzums" is 1 char)
   terms share of vocabulary terms in the reference that appear in the output
+and a confidence calibration table: for each probability threshold, how many shown
+words would be tinted and how many of those really were wrong (precision), and how
+many of the wrong words would be tinted (recall). Use it to tune
+confidence_low / confidence_bad in settings.json.
 Never put real patient recordings in the repository.
 """
 from __future__ import annotations
 
+import difflib
 import re
 import sys
 import time
 import wave
 from pathlib import Path
 
-from latvian_dictationapp import config
+from latvian_dictationapp import confidence, config
 from latvian_dictationapp.engine import WhisperServerEngine
 from latvian_dictationapp.textproc import TextProcessor, build_prompt, load_vocabularies
 
@@ -56,6 +61,36 @@ def term_recall(ref: str, hyp: str, terms: list[str]) -> tuple[int, int]:
     return len(found), len(present)
 
 
+THRESHOLDS = (0.05, 0.1, 0.15, 0.2, 0.3, 0.45, 0.6)
+
+
+def wrong_flags(ref: str, hyp: str) -> list[bool]:
+    """For every word of `hyp` (as _words splits it): True if it does not match the reference."""
+    r, h = _words(ref), _words(hyp)
+    bad = [True] * len(h)
+    for a, b, n in difflib.SequenceMatcher(None, r, h, autojunk=False).get_matching_blocks():
+        for k in range(n):
+            bad[b + k] = False
+    return bad
+
+
+def calibration(samples: list[tuple[float, bool]]) -> list[str]:
+    """samples: (probability, wrong) per shown word -> markdown table lines."""
+    total_wrong = sum(w for _, w in samples)
+    lines = ["| Threshold | Words tinted | Of those wrong | Wrong words caught |", "|---|---|---|---|"]
+    for t in THRESHOLDS:
+        flagged = [w for p, w in samples if p < t]
+        prec = sum(flagged) / len(flagged) if flagged else 0.0
+        rec = sum(flagged) / total_wrong if total_wrong else 0.0
+        lines.append(f"| p < {t:.2f} | {len(flagged)}/{len(samples)} | {prec:.0%} | {rec:.0%} |")
+    return lines
+
+
+def _word_samples(text: str, spans: list[tuple[int, int, float]], wrong: list[bool]) -> list[tuple[float, bool]]:
+    starts = {m.start(): i for i, m in enumerate(re.finditer(r"\d+(?:[.,]\d+)*|[^\W_]+", text.lower()))}
+    return [(p, wrong[starts[s]]) for s, _e, p in spans if s in starts and starts[s] < len(wrong)]
+
+
 def run(argv: list[str]) -> int:
     folder = next((Path(a) for a in argv if not a.startswith("-")), None)
     if not folder or not folder.is_dir():
@@ -76,6 +111,7 @@ def run(argv: list[str]) -> int:
                               beam_size=s.beam_size)
     device = eng.start()
     rows, tw, te, tc, tce, tf, tp_ = [], 0, 0, 0, 0, 0, 0
+    samples: list[tuple[float, bool]] = []
     try:
         for wav in sorted(folder.glob("*.wav")):
             ref_file = wav.with_suffix(".txt")
@@ -94,9 +130,13 @@ def run(argv: list[str]) -> int:
             text, t0 = "", time.perf_counter()
             # 25 s pieces, like the app's chunker
             step = 25 * 16000 * 2
+            spans: list[tuple[int, int, float]] = []
             for k in range(0, len(pcm), step):
-                raw = eng.transcribe(pcm[k:k + step], build_prompt(vocab, context=text))
-                text = tp.apply(raw, text)
+                tr = eng.transcribe_detailed(pcm[k:k + step], build_prompt(vocab, context=text))
+                before, text = text, tp.apply(tr.text, text)
+                start = next((i for i, (x, y) in enumerate(zip(before, text)) if x != y), min(len(before), len(text)))
+                spans += confidence.word_probabilities(text, start, len(text), tr.words)
+            samples += _word_samples(text, spans, wrong_flags(ref, text))
             dt = time.perf_counter() - t0
             rw, rc = _words(ref), " ".join(_words(ref))
             e_w = edit_distance(rw, _words(text))
@@ -115,6 +155,11 @@ def run(argv: list[str]) -> int:
              f"vocabulary terms recognized {tf}/{tp_}", "",
              "| Case | Audio s | Time s | WER | CER | Terms |", "|---|---|---|---|---|---|"]
     lines += [f"| {n} | {a:.0f} | {t:.1f} | {w:.1%} | {c:.1%} | {f}/{p} |" for n, a, t, w, c, f, p, _, _ in rows]
+    if samples:
+        lines += ["", "## Confidence calibration", "",
+                  f"Current settings: unsure below {s.confidence_low:.2f} (yellow), "
+                  f"likely wrong below {s.confidence_bad:.2f} (red).", ""]
+        lines += calibration(samples)
     lines += ["", "## Differences", ""]
     for n, *_rest, ref, hyp in rows:
         lines += [f"### {n}", "", f"- reference: {ref}", f"- output: {hyp}", ""]

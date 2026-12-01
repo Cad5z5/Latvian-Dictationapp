@@ -4,7 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 
-from PySide6.QtCore import QByteArray, QTimer, Signal
+from PySide6.QtCore import QByteArray, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QFont, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
@@ -13,20 +13,21 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenu,
     QMessageBox,
-    QPlainTextEdit,
-    QProgressBar,
     QPushButton,
+    QSplitter,
     QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
 )
 
-from latvian_dictationapp import APP_NAME, __version__, config
+from latvian_dictationapp import APP_NAME, __version__, config, wordlist
 from latvian_dictationapp.audio import Recorder
 from latvian_dictationapp.controller import Controller
 from latvian_dictationapp.desktop import GlobalHotkey, PushToTalk, is_wayland, send_paste
-from latvian_dictationapp.ui.dialogs import HistoryDialog, SelfTestDialog, SettingsDialog, VocabularyDialog
+from latvian_dictationapp.ui.dialogs import SelfTestDialog, SettingsDialog, VocabularyDialog
+from latvian_dictationapp.ui.editor import DictationEditor
 from latvian_dictationapp.ui.icons import mic_icon
+from latvian_dictationapp.ui.widgets import LevelMeter, RecentPanel, RememberBar
 
 log = logging.getLogger(__name__)
 
@@ -60,7 +61,10 @@ class MainWindow(QMainWindow):
         self.clear_btn = QPushButton("Jauns diktāts")
         self.clear_btn.setToolTip("Saglabāt pašreizējo tekstu vēsturē un sākt no jauna")
         self.clear_btn.clicked.connect(self.new_dictation)
-        for b in (self.copy_btn, self.insert_btn, self.clear_btn):
+        self.recent_btn = QPushButton("Pēdējie")
+        self.recent_btn.setCheckable(True)
+        self.recent_btn.setToolTip("Rādīt pēdējos un saglabātos diktātus")
+        for b in (self.copy_btn, self.insert_btn, self.clear_btn, self.recent_btn):
             b.setMinimumHeight(44)
 
         top = QHBoxLayout()
@@ -68,28 +72,58 @@ class MainWindow(QMainWindow):
         top.addWidget(self.copy_btn, 1)
         top.addWidget(self.insert_btn, 1)
         top.addWidget(self.clear_btn, 1)
+        top.addWidget(self.recent_btn, 1)
 
-        self.meter = QProgressBar()
-        self.meter.setRange(0, 100)
-        self.meter.setTextVisible(False)
-        self.meter.setFixedHeight(6)
+        self.meter = LevelMeter()
+        self.meter.setVisible(self.s.show_level_meter)
+        self.meter.too_quiet.connect(lambda: self.statusBar().showMessage(
+            "Mikrofons par klusu – runājiet tuvāk mikrofonam vai palieliniet tā skaļumu.", 8000))
 
-        self.editor = QPlainTextEdit()
+        self.remember = RememberBar()
+        self.remember.remember_correction.connect(self._remember_correction)
+        self.remember.add_word.connect(self._remember_word)
+
+        self.editor = DictationEditor()
+        self.editor.set_marks_visible(self.s.confidence_highlight)
+        self.editor.replaced_by_typing.connect(self._offer_remember)
         f = QFont()
         f.setPointSize(13)
         self.editor.setFont(f)
         self.editor.setPlaceholderText(
             "Spiediet „Ierakstīt” vai Ctrl+Alt+Space un diktējiet.\n\n"
             "Balss komandas: „punkts”, „komats”, „jauna rindiņa”, „jauna rindkopa”, „kols”,\n"
-            "„jautājuma zīme”, „dzēst pēdējo vārdu”, „dzēst pēdējo teikumu”, „atsaukt”.")
+            "„jautājuma zīme”, „dzēst pēdējo vārdu”, „dzēst pēdējo teikumu”, „atsaukt”.\n\n"
+            "Lai diktētu teksta vidū, noklikšķiniet tur un spiediet „Ierakstīt”. "
+            "Lai aizstātu vārdu, iezīmējiet to un diktējiet vai ierakstiet pareizo.")
         self.editor.textChanged.connect(self._editor_changed)
         self._updating = False
+
+        self.recent = RecentPanel()
+        self.recent.open_item.connect(self._open_recent)
+        self.recent.pin_item.connect(self._pin_recent)
+        self.recent.delete_item.connect(self._delete_recent)
+        self.recent.clear_all.connect(self._clear_recent)
+        self.recent.setVisible(self.s.show_recent_panel)
+        self.recent_btn.setChecked(self.s.show_recent_panel)
+        self.recent_btn.toggled.connect(self.set_recent_visible)
+
+        left = QWidget()
+        llay = QVBoxLayout(left)
+        llay.setContentsMargins(0, 0, 0, 0)
+        llay.addWidget(self.remember)
+        llay.addWidget(self.editor, 1)
+        self.split = QSplitter(Qt.Horizontal)
+        self.split.addWidget(left)
+        self.split.addWidget(self.recent)
+        self.split.setStretchFactor(0, 3)
+        self.split.setStretchFactor(1, 1)
+        self.split.setChildrenCollapsible(False)
 
         central = QWidget()
         lay = QVBoxLayout(central)
         lay.addLayout(top)
         lay.addWidget(self.meter)
-        lay.addWidget(self.editor, 1)
+        lay.addWidget(self.split, 1)
         self.setCentralWidget(central)
 
         self.engine_lbl = QLabel("Startē…")
@@ -99,11 +133,16 @@ class MainWindow(QMainWindow):
 
         # ---------------------------------------------------------- menus
         m = self.menuBar().addMenu("&Fails")
-        self._act(m, "Iepriekšējie diktāti…", self.show_history)
+        self._act(m, "Pēdējie diktāti", self.show_history)
         m.addSeparator()
         self._act(m, "Iziet", self.quit, QKeySequence.Quit)
+        m = self.menuBar().addMenu("&Skats")
+        self.view_meter = self._toggle(m, "Mikrofona skaļuma josla", self.s.show_level_meter, self.set_meter_visible)
+        self.view_marks = self._toggle(m, "Iezīmēt neskaidros vārdus (dzeltens / sarkans)",
+                                       self.s.confidence_highlight, self.set_marks_visible)
+        self.view_recent = self._toggle(m, "Pēdējie diktāti", self.s.show_recent_panel, self.set_recent_visible)
         m = self.menuBar().addMenu("&Rīki")
-        self._act(m, "Medicīniskā vārdnīca…", self.edit_vocabulary)
+        self._act(m, "Medicīniskā vārdnīca (mani vārdi un labojumi)…", self.edit_vocabulary)
         self._act(m, "Iestatījumi…", self.edit_settings)
         m = self.menuBar().addMenu("&Palīdzība")
         self._act(m, "Sistēmas pārbaude (ātrums un atmiņa)…", self.run_selftest)
@@ -133,7 +172,13 @@ class MainWindow(QMainWindow):
         ctl.recording_changed.connect(self._recording_changed)
         ctl.text_changed.connect(self._set_text)
         ctl.busy_changed.connect(self._busy)
-        ctl.level.connect(lambda v: self.meter.setValue(min(100, int(v * 600))))
+        ctl.level.connect(self.meter.set_level)
+        ctl.marks_added.connect(self.editor.add_marks)
+        ctl.correction_offer.connect(self._offer_remember)
+        ctl.history_changed.connect(self._refresh_recent)
+        ctl.selection_provider = lambda: (self.editor.textCursor().selectionStart(),
+                                          self.editor.textCursor().selectionEnd())
+        self._refresh_recent()
         ctl.error.connect(self._error)
         ctl.session_done.connect(self._session_done)
         self.hotkey_pressed.connect(self._on_hotkey)
@@ -149,6 +194,14 @@ class MainWindow(QMainWindow):
             log.info("push-to-talk: %s", self.ptt.error)
         if self.s.window_geometry:
             self.restoreGeometry(QByteArray.fromBase64(self.s.window_geometry.encode()))
+
+    def _toggle(self, menu, text, on, slot) -> QAction:
+        a = QAction(text, self)
+        a.setCheckable(True)
+        a.setChecked(on)
+        a.toggled.connect(slot)
+        menu.addAction(a)
+        return a
 
     def _act(self, parent, text, slot, shortcut=None) -> QAction:
         a = QAction(text, self)
@@ -192,6 +245,9 @@ class MainWindow(QMainWindow):
         self.ctl.start_engine()
 
     def _recording_changed(self, on: bool) -> None:
+        self.meter.reset()
+        if on:
+            self.remember.hide()
         self.rec_btn.setChecked(on)
         self.rec_btn.setText("■  Apturēt" if on else "●  Ierakstīt")
         self.rec_btn.setStyleSheet("background:#c62828;color:white;font-weight:bold;" if on
@@ -213,22 +269,20 @@ class MainWindow(QMainWindow):
 
     # ---------------------------------------------------------- text
     def _set_text(self, text: str) -> None:
+        if not text:
+            self.editor.clear_marks()
         if self.editor.toPlainText() == text:
             return
         self._updating = True
-        sb = self.editor.verticalScrollBar()
-        at_end = sb.value() >= sb.maximum() - 4
-        self.editor.setPlainText(text)
-        cur = self.editor.textCursor()
-        cur.movePosition(cur.MoveOperation.End)
-        self.editor.setTextCursor(cur)
-        if at_end:
-            sb.setValue(sb.maximum())
-        self._updating = False
+        try:
+            # only the changed part is replaced: cursor, scroll position and tints stay
+            self.editor.apply_text(text, self.ctl.cursor)
+        finally:
+            self._updating = False
 
     def _editor_changed(self) -> None:
         if not self._updating:
-            self.ctl.user_edited(self.editor.toPlainText())
+            self.ctl.user_edited(self.editor.toPlainText(), self.editor.textCursor().position())
 
     def _selected_or_all(self) -> str:
         cur = self.editor.textCursor()
@@ -269,7 +323,83 @@ class MainWindow(QMainWindow):
         if self.ctl.recording:
             self.ctl.stop("new dictation")
         self.ctl.clear()
+        self.editor.clear_marks()
+        self.remember.hide()
         self.editor.setFocus()
+
+    # ---------------------------------------------------------- view switches
+    def set_meter_visible(self, on: bool) -> None:
+        self.s.show_level_meter = on
+        self.meter.setVisible(on)
+        self.view_meter.setChecked(on)
+        self.s.save()
+
+    def set_marks_visible(self, on: bool) -> None:
+        self.s.confidence_highlight = on
+        self.editor.set_marks_visible(on)
+        self.view_marks.setChecked(on)
+        self.s.save()
+
+    def set_recent_visible(self, on: bool) -> None:
+        self.s.show_recent_panel = on
+        self.recent.setVisible(on)
+        self.recent_btn.setChecked(on)
+        self.view_recent.setChecked(on)
+        self.s.save()
+
+    # ---------------------------------------------------------- recent dictations
+    def _refresh_recent(self) -> None:
+        j = self.ctl.journal
+        self.recent.set_items(j.items(pinned=False), j.items(pinned=True))
+
+    def _open_recent(self, item_id: int) -> None:
+        self.remember.hide()
+        self.editor.clear_marks()
+        if self.ctl.open_item(item_id):
+            self.statusBar().showMessage("Diktāts atvērts – varat turpināt diktēt.", 4000)
+            self.editor.setFocus()
+
+    def _pin_recent(self, item_id: int, pinned: bool) -> None:
+        self.ctl.journal.set_pinned(item_id, pinned)
+        self._refresh_recent()
+
+    def _delete_recent(self, item_id: int) -> None:
+        item = self.ctl.journal.get(item_id)
+        if item and item.pinned and QMessageBox.question(
+                self, "Dzēst diktātu?", "Dzēst šo saglabāto diktātu? To nevarēs atjaunot.",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+        self.ctl.journal.delete_item(item_id)
+        self._refresh_recent()
+
+    def _clear_recent(self) -> None:
+        if QMessageBox.question(
+                self, "Dzēst visus diktātus?",
+                "Neatgriezeniski dzēst visus pēdējos un saglabātos diktātus no šī datora?\n\n"
+                "Pašreizējais teksts redaktorā netiek dzēsts.",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+        self.ctl.journal.clear_history()
+        self._refresh_recent()
+        self.statusBar().showMessage("Visi diktāti izdzēsti.", 4000)
+
+    # ---------------------------------------------------------- "Remember this?"
+    def _offer_remember(self, old: str, new: str) -> None:
+        known = {t.lower() for _, t in self.ctl.vocab}
+        offer = wordlist.correction_offer(old, new, known)
+        if offer is not None and not self.ctl.recording:
+            self.remember.offer(offer.wrong, offer.right, offer.correction)
+
+    def _remember_correction(self, wrong: str, right: str) -> None:
+        wordlist.add_correction(self.ctl.corr_path, wrong, right)
+        self.ctl.reload_text_rules()
+        self.statusBar().showMessage(f"Labojums saglabāts: „{wrong}” → „{right}”.", 5000)
+
+    def _remember_word(self, word: str) -> None:
+        added = wordlist.add_term(self.ctl.vocab_path, word)
+        self.ctl.reload_text_rules()
+        self.statusBar().showMessage(f"„{word}” pievienots jūsu vārdnīcai." if added else
+                                     f"„{word}” jau ir jūsu vārdnīcā.", 5000)
 
     # ---------------------------------------------------------- hotkey
     def _on_hotkey(self) -> None:
@@ -310,9 +440,12 @@ class MainWindow(QMainWindow):
             devices = Recorder.input_devices()
         except Exception:  # noqa: BLE001
             devices = []
-        d = SettingsDialog(self.s, devices, self)
+        d = SettingsDialog(self.s, devices, self, open_words=self.edit_vocabulary)
         if d.exec():
             restart, rules = d.apply()
+            self.set_meter_visible(self.s.show_level_meter)
+            self.set_marks_visible(self.s.confidence_highlight)
+            self.ctl.apply_history_settings()
             if rules:
                 self.ctl.reload_text_rules()
             self.ctl.segmenter.silence_frames = max(1, self.s.silence_ms // 30)
@@ -327,7 +460,7 @@ class MainWindow(QMainWindow):
             self.ctl.start_engine()  # the check stopped the app's engine to measure on its own
 
     def show_history(self) -> None:
-        HistoryDialog(self.ctl.journal.history(), self).exec()
+        self.set_recent_visible(True)
 
     def about(self) -> None:
         QMessageBox.about(self, APP_NAME, (

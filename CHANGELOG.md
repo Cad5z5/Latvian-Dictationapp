@@ -5,6 +5,29 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
+### Added (usability)
+- Microphone level meter: thin bar that is green (good), amber (too quiet) or red (too loud) while you speak,
+  with a status-bar hint after ~3 s of too-quiet speech. *Skats → Mikrofona skaļuma josla* hides it.
+- Confidence highlighting: words the model was unsure about get a barely visible light yellow background,
+  likely errors light red. Display only; disappears when the word is edited. *Skats → Iezīmēt neskaidros vārdus*
+  turns it off. `--evaluate` prints a calibration table for the thresholds.
+- Dictation goes in at the cursor; a selected word or phrase is replaced by what is said (kept if nothing is said).
+- "Atcerēties?" bar after replacing a word by voice or typing: remember the correction or add the word to the
+  personal list. Strict filter (no offer for a change of meaning, numbers, case only, long edits).
+- Recent dictations panel (button *Pēdējie*): last 5 dictations kept automatically (new dictation, closing,
+  crash), reopen and continue, *Saglabāt* to keep one, delete one or all.
+- Settings: recent dictation count and automatic deletion (default 7 days), display switches, and a
+  *Mani vārdi un labojumi…* button.
+
+### Changed (usability)
+- *Medicīniskā vārdnīca*: personal terms and corrections are edited as lists with Add / Delete buttons
+  instead of raw text. The files and their format are unchanged.
+- History holds the last 5 dictations instead of 50 and replaces the *Iepriekšējie diktāti* dialog.
+  Declining crash recovery keeps the text in recent dictations instead of deleting it.
+- Deleted dictations are overwritten in the database file (SQLite `secure_delete`).
+- The engine asks whisper-server for `verbose_json` (same text, plus token probabilities).
+- Dictated text is applied to the editor as a minimal edit, so the cursor and scroll position stay put.
+
 ### Fixed
 - Windows: the installed program did not start (PyInstaller 6.11 could not bundle NumPy 2.5). Updated to PyInstaller 6.22.3;
   fatal start-up errors are now written to app.log.

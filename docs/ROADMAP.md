@@ -30,7 +30,13 @@ Status legend: ✅ done · 🔄 in progress · ⏳ planned
 
 - ✅ Push-to-talk mode (hold a key)
 - ⏳ Hotkey recorder in Settings instead of a text field
-- ⏳ Microphone level calibration and noise warning
+- ✅ Microphone level meter (too quiet / good / too loud) with a too-quiet hint; can be hidden
+- ✅ Confidence highlighting of unsure words (light yellow / light red), with an off switch
+- ✅ Personal word list and corrections edited as lists in the app (no file editing)
+- ✅ Recent dictations panel (last 5, autosaved, reopen and continue, save, auto-delete, delete all)
+- ✅ Dictate at the cursor and replace a selected word by voice or typing
+- ✅ "Remember this?" after a correction (correction rule or personal word, never silent)
+- ⏳ Tune confidence thresholds on a real dictation (`--evaluate` calibration table)
 - ✅ Foot pedal support (pedals that send a key work with push-to-talk)
 - ⏳ Smart App Control: Microsoft Store package (build ready, needs a Partner Center account) and code signing of the direct download (SignPath or own certificate); see docs/SIGNING_AND_STORE.md
 

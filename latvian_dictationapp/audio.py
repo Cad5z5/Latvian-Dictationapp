@@ -61,6 +61,14 @@ class Segmenter:
         self._speech_level = 0.0
         self._since_partial = 0
         self.level = 0.0
+        self._meter_rms = 0.0   # loudest frame since the meter last looked
+        self._meter_peak = 0.0  # highest sample since the meter last looked (clipping)
+
+    def take_meter(self) -> tuple[float, float, bool]:
+        """(loudest frame RMS, highest sample, voice detected) since the last call; for the level meter."""
+        rms, peak = self._meter_rms, self._meter_peak
+        self._meter_rms = self._meter_peak = 0.0
+        return rms, peak, self._in_speech
 
     def _is_speech(self, rms: float) -> bool:
         thr = max(0.008, self._noise * 3.0)
@@ -82,6 +90,8 @@ class Segmenter:
             frame = data[i * FRAME:(i + 1) * FRAME]
             rms = float(np.sqrt(np.mean(frame * frame)) + 1e-12)
             self.level = rms
+            self._meter_rms = max(self._meter_rms, rms)
+            self._meter_peak = max(self._meter_peak, float(np.max(np.abs(frame))))
             speech = self._is_speech(rms)
             if not self._in_speech:
                 self._preroll.append(frame)

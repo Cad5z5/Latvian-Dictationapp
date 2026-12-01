@@ -138,6 +138,13 @@ class Settings:
     max_chunk_s: float = 20.0
     live_preview: bool = True      # show words while speaking (GPU only)
     beam_size: int = 5
+    show_level_meter: bool = True  # thin microphone level bar under the buttons
+    confidence_highlight: bool = True  # tint words the model was unsure about
+    confidence_low: float = 0.45   # below: light yellow ("unsure")
+    confidence_bad: float = 0.15   # below: light red ("likely wrong")
+    recent_keep: int = 5           # recent dictations kept (saved ones are kept until deleted)
+    recent_max_days: int = 7       # recent dictations older than this are deleted; 0 = never
+    show_recent_panel: bool = False
     vocab_packs: list = field(default_factory=lambda: ["radiology_lv"])
     window_geometry: str = ""
     extra: dict = field(default_factory=dict)

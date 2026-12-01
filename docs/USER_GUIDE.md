@@ -18,7 +18,72 @@ ne teksts netiek nekur sūtīts.
 3. Nospiediet **■ Apturēt**. Tekstu var labot logā tāpat kā jebkurā redaktorā.
 4. **Kopēt** (Ctrl+Shift+C) ieliek tekstu starpliktuvē. **Ievietot** (Ctrl+Enter) to ielīmē programmā,
    kas bija aktīva pirms šī loga (piem., slimnīcas informācijas sistēmā).
-5. **Jauns diktāts** saglabā pašreizējo tekstu vēsturē (*Fails → Iepriekšējie diktāti*) un notīra logu.
+5. **Jauns diktāts** saglabā pašreizējo tekstu sarakstā **Pēdējie** un notīra logu.
+
+Zem pogām ir plāna **mikrofona skaļuma josla**. Ierakstot tā rāda:
+
+| Krāsa | Nozīme |
+|---|---|
+| zaļa | skaļums labs |
+| dzeltena | par klusu – runājiet tuvāk mikrofonam vai palieliniet tā skaļumu |
+| sarkana | par skaļu – skaņa kropļojas, attāliniet mikrofonu |
+| pelēka | ieraksts nenotiek |
+
+Joslu var paslēpt: *Skats → Mikrofona skaļuma josla* (noņemiet ķeksīti).
+
+## Diktēšana teksta vidū un vārda aizstāšana
+
+- **Ievietot teikumu vidū:** noklikšķiniet vietā, kur jāparādās tekstam, un nospiediet **● Ierakstīt**.
+  Teksts tiek ievietots tur, atstarpes un lielie burti tiek salikti automātiski.
+- **Aizstāt vārdu ar balsi:** iezīmējiet vārdu (dubultklikšķis) un nospiediet **● Ierakstīt**. Pasakiet pareizo
+  vārdu un nospiediet **■ Apturēt**. Ja neko nepasakāt, iezīmētais vārds paliek.
+- **Aizstāt vārdu ar tastatūru:** iezīmējiet vārdu un ierakstiet pareizo.
+
+### „Atcerēties?”
+
+Pēc vārda aizstāšanas virs teksta var parādīties josla, piem., **Atcerēties? „sveno” → „sfeno”**:
+
+- **Atcerēties labojumu** – turpmāk programma šo vārdu labos automātiski.
+- **Pievienot vārdnīcai** – pareizais vārds tiek pievienots jūsu vārdnīcai.
+- **Nē** – nekas netiek saglabāts. Josla pazūd arī pati pēc 20 sekundēm.
+
+Nekas netiek saglabāts bez jūsu klikšķa. Josla netiek rādīta, ja vārds nomainīts pret pavisam citu
+(piem., „kreisā” → „labā”), jo tas nav atpazīšanas kļūdas labojums. Saglabāto var izdzēst
+*Rīki → Medicīniskā vārdnīca*.
+
+## Neskaidri vārdi (dzeltens / sarkans fons)
+
+Vārdi, par kuriem runas modelis nebija pārliecināts, tiek iezīmēti ar ļoti gaišu fonu:
+
+| Fons | Nozīme |
+|---|---|
+| nav | parasts vārds |
+| gaiši dzeltens | modelis nebija drošs – pārbaudiet |
+| gaiši sarkans | iespējama kļūda – noteikti pārbaudiet |
+
+Iezīmējums pazūd, tiklīdz vārdu labojat. Tas netiek kopēts vai ielīmēts citās programmās. Turiet peli virs
+vārda, lai redzētu paskaidrojumu. Izslēgt: *Skats → Iezīmēt neskaidros vārdus*.
+
+Svarīgi: modelis dažreiz kļūdās arī pārliecināti, tāpēc vārds bez fona nav garantēti pareizs.
+Teksts vienmēr jāizlasa.
+
+## Pēdējie diktāti
+
+Nospiediet pogu **Pēdējie** (vai *Fails → Pēdējie diktāti*). Labajā pusē parādās:
+
+- **Pēdējie diktāti** – pēdējie 5 teksti. Tie tiek saglabāti automātiski, kad nospiežat **Jauns diktāts**,
+  aizverat programmu vai pēc avārijas.
+- **Saglabātie** – teksti, kurus paturat ilgāk.
+
+| Darbība | Kā |
+|---|---|
+| Turpināt diktātu | dubultklikšķis vai **Atvērt**. Pašreizējais teksts vispirms tiek saglabāts pēdējos. |
+| Paturēt ilgāk | **Saglabāt** (pārvieto uz „Saglabātie”) |
+| Dzēst vienu | **Dzēst** |
+| Dzēst visus | **Dzēst visus…** |
+
+Pēdējie diktāti pēc noklusējuma tiek automātiski izdzēsti pēc 7 dienām; saglabātie paliek, līdz tos izdzēšat.
+Skaitu un termiņu var mainīt *Rīki → Iestatījumi*. Visi teksti glabājas tikai šajā datorā.
 
 ## Diktēšana jebkurā programmā (Ctrl+Alt+Space)
 
@@ -82,14 +147,18 @@ Veidnes var rediģēt un pievienot: *Rīki → Medicīniskā vārdnīca → Veid
 *Iestatījumos* laukā „Runāt, turot taustiņu” ierakstiet, piem., `<f8>`. Turiet F8 nospiestu un runājiet;
 atlaižot teksts tiek ievietots aktīvajā programmā. USB kājas pedāļi parasti darbojas kā šāds taustiņš.
 
-## Medicīniskā vārdnīca
+## Medicīniskā vārdnīca (mani vārdi un labojumi)
 
-*Rīki → Medicīniskā vārdnīca*:
+*Rīki → Medicīniskā vārdnīca* vai *Rīki → Iestatījumi → Mani vārdi un labojumi…*:
 
-- **Termini:** jūsu personīgie termini, viens rindā. Ar `*` atzīmējiet svarīgākos (tos modelis „dzird” vispirms).
-  Termini palīdz arī atjaunot garumzīmes un mīkstinājumus (piem., „skembains” → „šķembains”).
-- **Labojumi:** ja programma regulāri kļūdās vienā vārdā, pievienojiet rindu `nepareizi => pareizi`.
+- **Mani vārdi:** ierakstiet terminu augšējā lodziņā un nospiediet **Pievienot** (vai Enter). Atzīmējiet
+  ķeksīti pie svarīgākajiem (tos modelis „dzird” vispirms). Lai dzēstu, iezīmējiet un nospiediet
+  **Dzēst iezīmēto**. Termini palīdz arī atjaunot garumzīmes (piem., „skembains” → „šķembains”).
+- **Labojumi:** ja programma regulāri kļūdās vienā vārdā, nospiediet **Pievienot rindu** un ierakstiet
+  kreisajā kolonnā, ko programma raksta, labajā – kā jābūt.
 - **Balss komandas:** saraksts un faila atrašanās vieta.
+
+Beigās nospiediet **Save**. Failus rediģēt nav vajadzīgs.
 
 *Rīki → Iestatījumi → Vārdnīcas* ieslēdz specialitāšu vārdnīcas (pēc noklusējuma: radioloģija).
 
@@ -101,6 +170,8 @@ atlaižot teksts tiek ievietots aktīvajā programmā. USB kājas pedāļi paras
 | Izmantot videokarti | Ieslēgts. Ja GPU nav pieejams, programma pati pārslēdzas uz CPU. |
 | Mikrofons | Izvēlieties galvas mikrofonu vai diktēšanas mikrofonu, ja tāds ir. |
 | Pauze teksta izvadei | 700 ms. Palieliniet, ja teikumi tiek sadalīti pārāk bieži. |
+| Ekrāns | Skaļuma josla un neskaidro vārdu iezīmēšana; abus var izslēgt. |
+| Pēdējo diktātu skaits / automātiski dzēst | 5 / pēc 7 dienām. |
 
 ## Padomi labākai precizitātei
 
@@ -125,4 +196,6 @@ atlaižot teksts tiek ievietots aktīvajā programmā. USB kājas pedāļi paras
 
 - Programma nesazinās ar internetu.
 - Audio fragmenti tiek īslaicīgi saglabāti diskā tikai līdz to atpazīšanai (avārijas gadījumam) un pēc tam izdzēsti.
-- Pēdējo 50 diktātu teksti glabājas jūsu lietotāja mapē (*Fails → Iepriekšējie diktāti*).
+- Pēdējo diktātu (pēc noklusējuma 5) un saglabāto diktātu teksti glabājas tikai jūsu lietotāja mapē.
+  Pēdējie tiek izdzēsti automātiski (pēc noklusējuma pēc 7 dienām). **Pēdējie → Dzēst visus…** izdzēš visus.
+- Izdzēstie teksti datubāzes failā tiek pārrakstīti, tos nevar atgūt.
