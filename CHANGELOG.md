@@ -6,6 +6,18 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Fixed
+- Windows, 4-core PC with GPU: dictation came out garbled, with words cut in half ("devi*") and many short
+  pieces. Quiet consonants counted as pauses (the voice level was taken from the loudest sound instead of the
+  average), so phrases were cut mid-word. The speech engine also used every processor thread at normal
+  priority. It now uses half the threads (at most 4) on the GPU at below-normal priority, and the microphone
+  gets a larger buffer. Lost audio blocks are counted and logged.
+
+### Added
+- *Palīdzība → Saglabāt diagnostiku*: a zip on the desktop with the last recording, its chunk list and raw
+  text, and the log files.
+- Settings: live preview on/off, splitting at short pauses on/off, keep the last recording for diagnostics.
+
+### Fixed (earlier)
 - Windows: the installed program did not start (PyInstaller 6.11 could not bundle NumPy 2.5). Updated to PyInstaller 6.22.3;
   fatal start-up errors are now written to app.log.
 - Made-up sentences from a click or breath at the start of recording are dropped (too many words for the audio length).

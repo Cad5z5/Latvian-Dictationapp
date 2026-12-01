@@ -95,3 +95,23 @@ def test_implausible_short_chunks():
     assert not implausible("Punkts.", 0.5)
     assert not implausible("Bez dinamikas.", 0.9)
     assert not implausible("Deguna starpsiena bez būtiskas deviācijas un vēl daži vārdi", 6.0)
+
+
+def test_quiet_consonants_do_not_cut_words():
+    # loud vowels with 270 ms quiet stretches (like "sf", "š"): one continuous phrase, no cuts
+    syll = np.concatenate([tone(0.15, amp=0.3), tone(0.27, amp=0.04, f=3000)])
+    sig = np.concatenate([silence(0.5)] + [syll] * 30 + [silence(1)])  # 12.6 s of speech
+    audio = [c for c in run(sig, silence_ms=700, max_chunk_s=20) if c.pcm16]
+    assert len(audio) == 1, [round(c.seconds, 1) for c in audio]
+
+
+def test_recorder_keeps_last_recording(tmp_path):
+    import wave
+
+    from latvian_dictationapp.audio import Recorder
+    rec = Recorder(Segmenter())
+    rec.last_audio = tone(1.0)
+    assert rec.save_last(tmp_path / "a.wav")
+    with wave.open(str(tmp_path / "a.wav")) as w:
+        assert (w.getframerate(), w.getnchannels(), w.getnframes()) == (16000, 1, 16000)
+    assert not Recorder(Segmenter()).save_last(tmp_path / "b.wav")

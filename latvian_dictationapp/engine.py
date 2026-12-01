@@ -114,12 +114,13 @@ def _linux_pdeathsig() -> None:  # runs in the child before exec
 # ------------------------------------------------------------------ engine
 class WhisperServerEngine:
     def __init__(self, server_bin: Path, model_path: Path, *, use_gpu: bool = True, threads: int = 4,
-                 language: str = "lv", beam_size: int = 5, log_dir: Path | None = None,
+                 gpu_threads: int | None = None, language: str = "lv", beam_size: int = 5, log_dir: Path | None = None,
                  startup_timeout: float = 180.0, extra_args: list[str] | None = None) -> None:
         self.server_bin = Path(server_bin)
         self.model_path = Path(model_path)
         self.want_gpu = use_gpu
-        self.threads = threads
+        self.threads = threads                     # CPU threads when running on the CPU
+        self.gpu_threads = gpu_threads or threads  # fewer are needed when the GPU does the work
         self.language = language
         self.beam_size = beam_size
         self.log_dir = log_dir
@@ -158,7 +159,8 @@ class WhisperServerEngine:
     def _start(self, gpu: bool) -> None:
         self.port = _free_port()
         cmd = [str(self.server_bin), "-m", str(self.model_path), "--host", "127.0.0.1",
-               "--port", str(self.port), "-l", self.language, "-t", str(self.threads),
+               "--port", str(self.port), "-l", self.language,
+               "-t", str(self.gpu_threads if gpu else self.threads),
                "-bs", str(self.beam_size), "-nt", *self.extra_args]
         if not gpu:
             cmd.append("-ng")
@@ -166,7 +168,9 @@ class WhisperServerEngine:
         kw: dict = dict(stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                         cwd=str(self.server_bin.parent))
         if sys.platform == "win32":
-            kw["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
+            # CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS: the microphone and the window must
+            # never wait for the speech engine, or audio is lost on PCs with few cores
+            kw["creationflags"] = 0x08000000 | 0x00004000
         else:
             kw["preexec_fn"] = _linux_pdeathsig
         self._log_tail.clear()

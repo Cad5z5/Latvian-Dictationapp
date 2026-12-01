@@ -112,7 +112,8 @@ def measure(quant: str, use_gpu: bool, pcm: bytes, seconds: float,
     base_vram = _gpu_used_mb()
     peak = {"vram": base_vram or 0, "ram": 0.0}
     stop = threading.Event()
-    eng = WhisperServerEngine(server, model, use_gpu=use_gpu, threads=config.auto_threads(s.threads), beam_size=s.beam_size,
+    eng = WhisperServerEngine(server, model, use_gpu=use_gpu, threads=config.auto_threads(s.threads),
+                              gpu_threads=config.auto_threads(s.threads, gpu=True), beam_size=s.beam_size,
                               log_dir=config.user_dir() / "logs")
 
     def sample() -> None:

@@ -110,12 +110,17 @@ def pack_title(path: Path) -> str:
         return path.stem
 
 
-def auto_threads(requested: int = 0) -> int:
-    """CPU threads for the engine. 0 = automatic: all threads on small CPUs, otherwise leave two
-    for the app and the system; whisper.cpp gains little beyond 8."""
+def auto_threads(requested: int = 0, gpu: bool = False) -> int:
+    """CPU threads for the engine. 0 = automatic.
+
+    On the GPU the processor does little of the work, so half the threads (at most 4) are enough
+    and the rest stay free for the microphone and the app. On the CPU: all threads on small CPUs,
+    otherwise leave two for the app and the system; whisper.cpp gains little beyond 8."""
     if requested > 0:
         return requested
     n = os.cpu_count() or 4
+    if gpu:
+        return max(1, min(n // 2, 4))
     return n if n <= 4 else min(n - 2, 8)
 
 
@@ -137,6 +142,8 @@ class Settings:
     silence_ms: int = 700          # pause that ends a chunk (300 ms once a chunk is over 5 s)
     max_chunk_s: float = 20.0
     live_preview: bool = True      # show words while speaking (GPU only)
+    short_pauses: bool = True      # also end a chunk at a short pause once it is over 5 s long
+    save_last_recording: bool = True  # keep the last recording in memory for "Saglabāt diagnostiku"
     beam_size: int = 5
     vocab_packs: list = field(default_factory=lambda: ["radiology_lv"])
     window_geometry: str = ""

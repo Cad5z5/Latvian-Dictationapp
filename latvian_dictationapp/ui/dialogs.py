@@ -107,6 +107,17 @@ class SettingsDialog(QDialog):
         self.silence.setSuffix(" ms")
         self.silence.setValue(settings.silence_ms)
         form.addRow("Pauze teksta izvadei:", self.silence)
+        self.preview = QCheckBox("Rādīt vārdus jau runāšanas laikā (tikai ar GPU)")
+        self.preview.setChecked(settings.live_preview)
+        form.addRow("", self.preview)
+        self.short = QCheckBox("Garās frāzēs izvadīt tekstu arī pie īsām pauzēm")
+        self.short.setToolTip("Ja vārdi tiek pārgriezti uz pusēm, izslēdziet: teksts tiks izvadīts tikai pie "
+                              "garākām pauzēm vai ik pēc 20 s.")
+        self.short.setChecked(settings.short_pauses)
+        form.addRow("", self.short)
+        self.keep = QCheckBox("Atcerēties pēdējo ierakstu diagnostikai (tikai šajā datorā)")
+        self.keep.setChecked(settings.save_last_recording)
+        form.addRow("", self.keep)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.accept)
@@ -133,6 +144,9 @@ class SettingsDialog(QDialog):
         s.insert_on_hotkey_stop = self.insert.isChecked()
         s.restore_clipboard = self.restore.isChecked()
         s.silence_ms = self.silence.value()
+        s.live_preview = self.preview.isChecked()
+        s.short_pauses = self.short.isChecked()
+        s.save_last_recording = self.keep.isChecked()
         s.save()
         return old != (s.model, s.use_gpu, s.threads), rules_old != (s.punctuation_mode, s.voice_commands,
                                                                        s.vocab_packs, s.numbers_to_digits)

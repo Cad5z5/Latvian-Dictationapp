@@ -17,7 +17,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from latvian_dictationapp import config
+from latvian_dictationapp import APP_NAME, __version__, config
 from latvian_dictationapp.audio import Chunk, Recorder, Segmenter
 from latvian_dictationapp.engine import EngineError, WhisperServerEngine
 from latvian_dictationapp.journal import Journal, Unfinished
@@ -78,12 +78,15 @@ class Controller(QObject):
         self._pending = 0
 
         self.segmenter = Segmenter(settings.silence_ms, settings.max_chunk_s, on_chunk=self._on_chunk,
-                                   on_partial=self._on_partial if settings.live_preview else None)
+                                   on_partial=self._on_partial if settings.live_preview else None,
+                                   short_pause_after_s=5.0 if settings.short_pauses else 1e9)
         self._partial: _Job | None = None   # newest unfinished-chunk audio, replaced, never queued
         self._partial_lock = threading.Lock()
         self._done_seq = 0                  # highest chunk whose final text is in the editor
         self._shown = ""                    # editor text including the live preview
-        self.recorder = Recorder(self.segmenter, settings.input_device or None)
+        self.recorder = Recorder(self.segmenter, settings.input_device or None,
+                                 keep_last=settings.save_last_recording)
+        self._chunk_log: list[str] = []     # chunk lengths and raw text of the last recording
         self._jobs: queue.Queue[_Job | None] = queue.Queue()
         self._worker = threading.Thread(target=self._work, daemon=True, name="transcriber")
         self._worker.start()
@@ -147,6 +150,7 @@ class Controller(QObject):
             if self.engine:
                 self.engine.stop()
             self.engine = WhisperServerEngine(server, model, use_gpu=s.use_gpu, threads=config.auto_threads(s.threads),
+                                              gpu_threads=config.auto_threads(s.threads, gpu=True),
                                               beam_size=s.beam_size, log_dir=config.user_dir() / "logs")
             device = self.engine.start()
             self.engine_ready = True
@@ -203,6 +207,7 @@ class Controller(QObject):
             self.session_id = self.journal.start_session(self.text)
         try:
             self.recorder.device = self.settings.input_device or None
+            self._chunk_log = []
             self.recorder.start()
         except Exception as e:
             log.exception("microphone")
@@ -229,6 +234,7 @@ class Controller(QObject):
         sid = self.session_id if self.session_id is not None else 0
         if chunk.pcm16:
             log.info("chunk %d: %.1f s", chunk.seq, chunk.seconds)
+            self._chunk_log.append(f"chunk {chunk.seq}: {chunk.seconds:.1f} s")
         with self._partial_lock:
             self._partial = None
         if chunk.pcm16:
@@ -291,6 +297,8 @@ class Controller(QObject):
             self.busy_changed.emit(self._pending)
         if session and raw is not None:
             self.journal.chunk_done(session, seq, raw, ok)
+        if seq < 90000:
+            self._chunk_log.append(f"text  {seq}: {raw!r}")
         if raw:
             log.debug("raw: %s", raw)
             self._session_text = self.proc.apply(raw, self._session_text,
@@ -308,6 +316,37 @@ class Controller(QObject):
         self._shown = text
         self._dirty = True
         self.text_changed.emit(text)
+
+    def apply_audio_settings(self) -> None:
+        """Settings that the segmenter and recorder read; takes effect from the next recording."""
+        s = self.settings
+        self.segmenter.silence_frames = max(1, s.silence_ms // 30)
+        self.segmenter.on_partial = self._on_partial if s.live_preview else None
+        self.segmenter.short_after_frames = int((5.0 if s.short_pauses else 1e9) * 1000 / 30)
+        self.recorder.keep_last = s.save_last_recording
+
+    def save_diagnostics(self, dest: Path) -> Path:
+        """A zip with the log files, the last recording and its chunk list, for sending to a helper."""
+        import zipfile
+        logs = config.user_dir() / "logs"
+        logs.mkdir(parents=True, exist_ok=True)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
+            for f in sorted(logs.glob("*.log*")) + sorted(logs.glob("selftest-*.txt"))[-3:] + \
+                    sorted(logs.glob("hang-stacks.txt")):
+                z.write(f, f"logs/{f.name}")
+            wav = logs / "last-recording.wav"
+            if self.recorder.save_last(wav):
+                z.write(wav, "last-recording.wav")
+                wav.unlink(missing_ok=True)
+            info = [f"{APP_NAME} {__version__}", f"microphone: {self.recorder.info}",
+                    f"lost audio blocks: {self.recorder.overflows}",
+                    f"engine: {self.engine.device if self.engine else '-'}",
+                    (f"settings: live_preview={self.settings.live_preview} short_pauses={self.settings.short_pauses} "
+                     f"threads={self.settings.threads} beam={self.settings.beam_size} model={self.settings.model}"),
+                    "", *self._chunk_log]
+            z.writestr("last-recording.txt", "\n".join(info))
+        return dest
 
     # ---------------------------------------------------------------- editor
     def user_edited(self, text: str) -> None:
