@@ -1,0 +1,4 @@
+# Mana vārdnīca / My personal vocabulary
+# Your own terms, added on top of the vocabulary packs chosen in Settings.
+# One term or phrase per line. Put * in front of the most important ones
+# (they are given to the speech model first). Lines starting with # are comments.

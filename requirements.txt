@@ -1,0 +1,5 @@
+PySide6-Essentials==6.8.1
+numpy>=1.26,<3
+sounddevice==0.5.1
+pynput==1.7.7
+psutil==6.1.0

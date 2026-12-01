@@ -1,0 +1,11 @@
+# Veidnes / Report templates
+# Each template starts with a line "## <spoken phrase>". Everything below it, up to the next "##",
+# is inserted when you say that phrase while dictating.
+# Keep the phrase short and unusual so it is never said by accident; starting with "veidne" works well.
+
+## veidne krūškurvis norma
+Plaušu lauki bez svaigām infiltratīvām izmaiņām. Pleiras izsvīdums netiek konstatēts. Pneimotorakss netiek konstatēts. Sirds ēna normas robežās. Mediastinums nepaplašināts.
+Secinājums: akūtas radioloģiskas patoloģijas pazīmes nekonstatē.
+
+## veidne bez dinamikas
+Bez būtiskas dinamikas salīdzinājumā ar iepriekšējo izmeklējumu. Radioloģiska aina stabila.

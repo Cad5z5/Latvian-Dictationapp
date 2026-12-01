@@ -1,0 +1,13 @@
+Latvian-Dictationapp
+Copyright 2026 Latvian-Dictationapp contributors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE). Provided "AS IS", without warranties
+or conditions of any kind. Early alpha, not a medical device: see DISCLAIMER.md.
+
+This product uses, and its installers redistribute, third-party software and a speech model, each under
+its own licence. See THIRD_PARTY_NOTICES.md. In particular:
+
+- Speech model "whisper-large-v3-lv-late-cv19" by the AI Lab of the Institute of Mathematics and Computer
+  Science, University of Latvia (AiLab.lv), Apache-2.0, based on OpenAI Whisper large-v3 (MIT).
+- whisper.cpp and ggml by Georgi Gerganov and the ggml-org contributors, MIT.
+- Qt for Python (PySide6) by The Qt Company, LGPL-3.0.

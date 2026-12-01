@@ -1,0 +1,130 @@
+name: Windows installer
+
+# Runs manually, on version tags, or on a pull request labelled "build-installer".
+# Not on every push: the build downloads ~2.3 GB (model + CUDA libraries) and Windows
+# runner minutes count double on private repositories.
+#
+# Downloads are published as plain files on a GitHub (pre-)release, not as a zipped
+# workflow artifact: Windows can then run setup.exe directly, with no 2 GB zip to unpack.
+on:
+  pull_request:
+    types: [labeled, synchronize]
+  workflow_dispatch:
+    inputs:
+      with_q5:
+        description: "Also include the low-memory q5_0 model"
+        type: boolean
+        default: false
+      msix:
+        description: "Also build the Microsoft Store package (.msix)"
+        type: boolean
+        default: true
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installer:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'build-installer')
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      # Optional. Set these as repository secrets/variables once a signing route exists
+      # (see docs/SIGNING_AND_STORE.md). Without them the build is unsigned.
+      SIGNTOOL_ARGS: ${{ secrets.SIGNTOOL_ARGS }}
+      MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+      MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+      MSIX_PUBLISHER_DISPLAY: ${{ vars.MSIX_PUBLISHER_DISPLAY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Build
+        shell: pwsh
+        run: |
+          # a hashtable: splatting an array would pass "-Msix" as a plain string, not a switch
+          $a = @{ BuildBootloader = $true }
+          if ("${{ inputs.with_q5 }}" -eq "true") { $a.WithQ5 = $true }
+          if ("${{ github.event_name }}" -ne "workflow_dispatch" -or "${{ inputs.msix }}" -eq "true") { $a.Msix = $true }
+          ./packaging/build_windows.ps1 @a
+          Get-ChildItem dist -File | Format-Table Name, Length
+
+      - name: Install and self-test the installer (CPU, synthetic audio)
+        # diagnostic only: a failure here is reported but does not stop the downloads being published
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          LVDICT_HANG_DUMP_S: "45"
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist\*-setup.exe | Select-Object -First 1
+          $p = Start-Process $setup.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/LOG=install.log" -Wait -PassThru
+          "setup exit code: $($p.ExitCode)"
+          $app = "$env:ProgramFiles\Latvian-Dictationapp"
+          Get-ChildItem "$app\models" | Format-Table Name, Length
+          $exe = "$app\Latvian-Dictationapp.exe"
+          $logs = "$env:APPDATA\Latvian-Dictationapp\logs"
+          $t = Start-Process $exe -ArgumentList "--selftest","--cpu" -PassThru
+          if (-not $t.WaitForExit(360000)) { "SELFTEST TIMEOUT after 6 min"; Stop-Process -Id $t.Id -Force } else { "selftest exit code: $($t.ExitCode)" }
+          Get-Process | Where-Object { $_.Name -like "whisper*" -or $_.Name -like "Latvian*" } | Format-Table Name, Id, CPU
+          Get-ChildItem $logs -ErrorAction SilentlyContinue | Format-Table Name, Length
+          Get-ChildItem "$logs\*" -ErrorAction SilentlyContinue | ForEach-Object { "===== $($_.Name)"; Get-Content $_ -Tail 60 }
+          Get-Process | Where-Object { $_.Name -like "whisper*" -or $_.Name -like "Latvian*" } | Stop-Process -Force -ErrorAction SilentlyContinue
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $g = Start-Process $exe -PassThru
+          Start-Sleep 60
+          "===== app.log after starting the window"
+          Get-Content "$logs\app.log" -Tail 30 -ErrorAction SilentlyContinue
+          Get-Process | Where-Object { $_.Name -like "whisper*" -or $_.Name -like "Latvian*" } | Stop-Process -Force -ErrorAction SilentlyContinue
+
+      - name: Upload Store package (for Partner Center)
+        if: hashFiles('dist/*.msix') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: Latvian-Dictationapp-msix
+          path: dist/*.msix
+          retention-days: 14
+          compression-level: 0
+
+      - name: Replace the "test-build" pre-release
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release delete test-build --cleanup-tag --yes; exit 0
+      - name: Publish test build (plain files, no zip)
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: test-build
+          target_commitish: ${{ github.event.pull_request.head.sha || github.sha }}
+          name: "Test build (${{ github.event.pull_request.head.ref || github.ref_name }})"
+          prerelease: true
+          body: |
+            Automatic test build, not a release. Download **both** files into the same folder,
+            then double-click the setup file. Step-by-step: docs/WINDOWS_TEST_GUIDE.md
+          files: |
+            dist/*-setup.exe
+            dist/ggml-model-*.bin
+
+      - name: Attach to GitHub release (tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          # v0.1.0-alpha.1 and similar are pre-releases; notes come from docs/releases/<tag>.md
+          name: "Latvian-Dictationapp ${{ github.ref_name }}"
+          body_path: docs/releases/${{ github.ref_name }}.md
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: |
+            dist/*-setup.exe
+            dist/ggml-model-*.bin
+            dist/*.msix
