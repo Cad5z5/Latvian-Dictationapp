@@ -24,7 +24,7 @@ computer. It is developed by a private individual, not a company, and it does no
   source, Hugging Face). Those websites have their own privacy policies; the app itself downloads nothing.
 - **No sharing or selling.** Because no data reaches the developer, nothing is shared with, sold to or
   processed by third parties.
-- **Children.** The app is a tool for medical professionals and is not directed at children.
+- **Children.** The app is for adult users, such as medical professionals, and is not directed at children.
 - **Changes.** Any change to this statement is published in this file, with a new date above.
 - **Contact.** Questions about privacy: open an issue at
   <https://github.com/Cad5z5/Latvian-Dictationapp/issues>.
@@ -49,7 +49,7 @@ datorā. To izstrādā privātpersona, nevis uzņēmums, un programma nevāc nek
   Hugging Face). Šīm vietnēm ir savi privātuma noteikumi; pati programma neko nelejupielādē.
 - **Datu nodošana vai pārdošana nenotiek.** Tā kā izstrādātājs nesaņem nekādus datus, nekas netiek nodots,
   pārdots vai apstrādāts trešajām personām.
-- **Bērni.** Programma ir rīks medicīnas speciālistiem un nav paredzēta bērniem.
+- **Bērni.** Programma ir paredzēta pieaugušiem lietotājiem, piemēram, medicīnas speciālistiem, un nav paredzēta bērniem.
 - **Izmaiņas.** Jebkuras izmaiņas tiek publicētas šajā failā ar jaunu datumu augšā.
 - **Saziņa.** Jautājumi par privātumu: izveidojiet pieteikumu (issue)
   <https://github.com/Cad5z5/Latvian-Dictationapp/issues>.
