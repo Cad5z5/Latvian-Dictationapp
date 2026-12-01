@@ -108,6 +108,31 @@ def _unit(word: str) -> str | None:
     return None
 
 
+_LEVELS = [f"C{i}" for i in range(1, 8)] + [f"Th{i}" for i in range(1, 13)] + \
+    [f"L{i}" for i in range(1, 6)] + [f"S{i}" for i in range(1, 6)]
+
+
+def _adjacent(a: str, b: str) -> bool:
+    a, b = re.sub(r"^T(?=\d)", "Th", a), re.sub(r"^T(?=\d)", "Th", b)
+    return a in _LEVELS and b in _LEVELS and _LEVELS.index(b) == _LEVELS.index(a) + 1
+
+
+def _join_levels(out: list[str]) -> list[str]:
+    """'L1 līdz L2 līmenī' -> 'L1-L2 līmenī' for neighbouring levels (a disc level), but not
+    'no Th12 līdz S3' (an examined range)."""
+    res: list[str] = []
+    i = 0
+    while i < len(out):
+        if (i + 2 < len(out) and out[i + 1].lower() == "līdz" and _adjacent(out[i], out[i + 2])
+                and not (res and res[-1].lower() == "no")):
+            res.append(out[i] + "-" + out[i + 2])
+            i += 3
+            continue
+        res.append(out[i])
+        i += 1
+    return res
+
+
 def normalize_numbers(text: str) -> str:
     toks = _TOKEN.findall(text)
     out: list[str] = []
@@ -180,4 +205,4 @@ def normalize_numbers(text: str) -> str:
         else:
             out.extend(toks[i:i + n])
             i += n
-    return " ".join(out)
+    return " ".join(_join_levels(out))

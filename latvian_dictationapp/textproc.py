@@ -170,7 +170,10 @@ class TextProcessor:
         return any(n == h or (len(h) > 8 and n.startswith(h)) for h in self._halluc)
 
     def correct(self, raw: str) -> str:
-        s = raw
+        # Whisper sometimes writes a pause as a hyphen: "retrolistēze-3 mm", "protrūzija-foramināli".
+        # Latvian words are rarely hyphenated, so split word-number and long lowercase word pairs.
+        s = re.sub(r"\b([^\W\d_]{4,})-(?=\d)", r"\1 ", raw)
+        s = re.sub(r"\b([^\W\d_A-ZĀČĒĢĪĶĻŅŠŪŽ]{6,})-(?=[^\W\d_A-ZĀČĒĢĪĶĻŅŠŪŽ]{6,}\b)", r"\1 ", s)
         for pat, right, stem in self._corr:
             s = pat.sub((lambda m, r=right: r + m.group(1)) if stem else (lambda m, r=right: r), s)
         if self._restore:

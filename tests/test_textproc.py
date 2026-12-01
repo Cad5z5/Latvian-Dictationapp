@@ -161,3 +161,13 @@ def test_radiology_pack_corrections(auto):
 
 def test_number_ranges_keep_their_hyphen(tp):
     assert tp.apply("izvelvējums līdz 2,5-3 mm") == "Izvelvējums līdz 2,5-3 mm"
+
+
+def test_second_test_fixes(auto):
+    raw = ("Deguna starp siena. Sfenoetmoidālais sreces brīvs, krista gala deviācijas. L1 līdz L2 līmenī. "
+           "No Th12 līdz S3 līmenim. L2 retrolistēze-3 mm. Diska pseidoprotrūzija-dorsāli, protorūzija-foramināli, "
+           "izteiktā kreisajā pusē, spondyloartrozes dēļ.")
+    assert auto.apply(raw) == (
+        "Deguna starpsiena. Sfenoetmoidālais recess brīvs, crista galli deviācijas. L1-L2 līmenī. "
+        "No Th12 līdz S3 līmenim. L2 retrolistēze 3 mm. Diska pseidoprotrūzija dorsāli, protrūzija foramināli, "
+        "izteiktāk kreisajā pusē, spondiloartrozes dēļ.")
