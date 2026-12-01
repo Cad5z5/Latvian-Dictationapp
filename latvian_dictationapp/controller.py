@@ -118,7 +118,11 @@ class Controller(QObject):
 
     def _engine_loop(self) -> None:
         while self._engine_requests.get():
-            self._start_engine()
+            try:
+                self._start_engine()
+            except Exception as e:  # noqa: BLE001 - keep the thread alive for the next start
+                log.exception("engine start failed")
+                self.engine_state.emit(f"Runas dzinējs nestartēja: {e}", False)
 
     def _start_engine(self) -> None:
         s = self.settings

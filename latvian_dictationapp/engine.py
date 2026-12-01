@@ -170,18 +170,20 @@ class WhisperServerEngine:
         else:
             kw["preexec_fn"] = _linux_pdeathsig
         self._log_tail.clear()
-        self.proc = subprocess.Popen(cmd, **kw)
+        proc = self.proc = subprocess.Popen(cmd, **kw)
         if self._job:
             try:
-                self._job.add(self.proc)
+                self._job.add(proc)
             except Exception:
                 log.exception("could not add server to job object")
-        threading.Thread(target=self._pump, args=(self.proc,), daemon=True).start()
+        threading.Thread(target=self._pump, args=(proc,), daemon=True).start()
 
         deadline = time.monotonic() + self.startup_timeout
         while time.monotonic() < deadline:
-            if self.proc.poll() is not None:
-                raise EngineError(f"server exited with code {self.proc.returncode}: {self.last_log(8)}")
+            if self.proc is not proc:
+                raise EngineError("engine was stopped while starting")
+            if proc.poll() is not None:
+                raise EngineError(f"server exited with code {proc.returncode}: {self.last_log(8)}")
             if self._healthy():
                 break
             time.sleep(0.25)
