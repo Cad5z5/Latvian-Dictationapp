@@ -23,6 +23,7 @@ import urllib.request
 import uuid
 import wave
 from collections import deque
+from dataclasses import dataclass, field
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -32,6 +33,13 @@ SAMPLE_RATE = 16000
 
 class EngineError(RuntimeError):
     pass
+
+
+@dataclass
+class Transcript:
+    text: str
+    # (word, probability 0..1) as the model produced them; empty if the server sent no token data
+    words: list[tuple[str, float]] = field(default_factory=list)
 
 
 def _free_port() -> int:
@@ -251,6 +259,10 @@ class WhisperServerEngine:
 
     # ---------------------------------------------------------------- inference
     def transcribe(self, pcm16: bytes, prompt: str = "", timeout: float = 120.0) -> str:
+        return self.transcribe_detailed(pcm16, prompt, timeout).text
+
+    def transcribe_detailed(self, pcm16: bytes, prompt: str = "", timeout: float = 120.0) -> Transcript:
+        """Text plus per-word probabilities (for confidence highlighting)."""
         with self._lock:
             for attempt in (1, 2):
                 if not self.running:
@@ -264,8 +276,9 @@ class WhisperServerEngine:
                     log.warning("engine crashed during request; restarting: %s", self.last_log(8))
             raise EngineError("unreachable")
 
-    def _request(self, pcm16: bytes, prompt: str, timeout: float) -> str:
-        fields = {"language": self.language, "response_format": "json", "temperature": "0.0",
+    def _request(self, pcm16: bytes, prompt: str, timeout: float) -> Transcript:
+        # verbose_json = the same text as "json" plus every token with its probability
+        fields = {"language": self.language, "response_format": "verbose_json", "temperature": "0.0",
                   "temperature_inc": "0.2", "no_timestamps": "true", "beam_size": str(self.beam_size)}
         if prompt:
             fields["prompt"] = prompt
@@ -274,8 +287,16 @@ class WhisperServerEngine:
                                      headers={"Content-Type": ctype}, method="POST")
         with urllib.request.urlopen(req, timeout=timeout) as r:
             data = json.loads(r.read().decode("utf-8", errors="replace"))
-        if "error" in data:
-            raise EngineError(str(data["error"]))
-        return str(data.get("text", "")).strip()
+        return parse_response(data)
 
 
+def parse_response(data: dict) -> Transcript:
+    if "error" in data:
+        raise EngineError(str(data["error"]))
+    from latvian_dictationapp.confidence import words_from_response
+    try:
+        words = words_from_response(data)
+    except (TypeError, AttributeError, ValueError):
+        log.warning("could not read token probabilities", exc_info=True)
+        words = []
+    return Transcript(str(data.get("text", "")).strip(), words)

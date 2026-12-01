@@ -63,6 +63,15 @@ class Segmenter:
         self._speech_level = 0.0
         self._since_partial = 0
         self.level = 0.0
+        self._meter_rms = 0.0   # loudest frame since the meter last looked
+        self._meter_peak = 0.0  # highest sample since the meter last looked (clipping)
+
+    def take_meter(self) -> tuple[float, float, bool, float]:
+        """(loudest frame RMS, highest sample, voice detected, background noise RMS) since the last
+        call; for the level meter and its quality hints."""
+        rms, peak = self._meter_rms, self._meter_peak
+        self._meter_rms = self._meter_peak = 0.0
+        return rms, peak, self._in_speech, self._noise
 
     def _is_speech(self, rms: float) -> bool:
         thr = max(0.008, self._noise * 3.0)
@@ -86,6 +95,8 @@ class Segmenter:
             frame = data[i * FRAME:(i + 1) * FRAME]
             rms = float(np.sqrt(np.mean(frame * frame)) + 1e-12)
             self.level = rms
+            self._meter_rms = max(self._meter_rms, rms)
+            self._meter_peak = max(self._meter_peak, float(np.max(np.abs(frame))))
             speech = self._is_speech(rms)
             if not self._in_speech:
                 self._preroll.append(frame)
@@ -158,14 +169,90 @@ class Segmenter:
         self._seq += 1
 
 
+class NoiseFilter:
+    """Light noise reduction for the microphone, cheap enough for a 4-core PC (~60 small FFTs per second).
+
+    * high-pass: removes rumble, 50 Hz mains hum and desk knocks below ~80 Hz (no speech there);
+    * gentle spectral noise reduction: a steady background noise (fans, air conditioning, PC) is
+      estimated per frequency band and turned down by at most `max_cut_db`. Bands where speech is
+      clearly above the noise, including the quiet high "s", "š", "f" at word endings, keep their level,
+      and the cut is limited so Whisper never gets "underwater" sounding audio.
+    Short-time FFT with 32 ms frames, 50 % overlap, square-root Hann windows (perfect reconstruction),
+    16 ms delay.
+    """
+
+    N, H = 512, 256
+    STRENGTH = {"gentle": 9.0, "strong": 14.0}  # largest cut in dB
+    QUIET_ROOM = (10 ** (-50 / 20)) ** 2 * N / 2  # per-band power of white noise at -50 dBFS
+
+    def __init__(self, mode: str = "gentle") -> None:
+        self.mode = mode if mode in self.STRENGTH else "off"
+        n = np.arange(self.N)
+        self._win = np.sqrt(0.5 - 0.5 * np.cos(2 * np.pi * n / self.N)).astype(np.float32)
+        freqs = np.fft.rfftfreq(self.N, 1 / SAMPLE_RATE)
+        self._hp = np.clip((freqs - 50.0) / 50.0, 0.0, 1.0).astype(np.float32)  # 0 below 50 Hz, 1 above 100 Hz
+        self._floor = 10 ** (-self.STRENGTH.get(self.mode, 0.0) / 20)
+        self.reset()
+
+    def reset(self) -> None:
+        self._prev = np.zeros(self.N - self.H, np.float32)
+        self._overlap = np.zeros(self.N - self.H, np.float32)
+        self._pending = np.zeros(0, np.float32)
+        self._noise: np.ndarray | None = None
+        self._gain = np.ones(self.N // 2 + 1, np.float32)
+        self._skip = self.H  # the first output samples are the filter delay, not audio
+
+    def process(self, x: np.ndarray) -> np.ndarray:
+        """Filtered audio, delayed by H samples (call flush() at the end for the rest)."""
+        if self.mode == "off":
+            return x
+        data = np.concatenate([self._pending, x.astype(np.float32, copy=False)])
+        n = len(data) // self.H
+        self._pending = data[n * self.H:]
+        out = np.empty(n * self.H, np.float32)
+        for i in range(n):
+            frame = np.concatenate([self._prev, data[i * self.H:(i + 1) * self.H]])
+            self._prev = frame[self.H:]
+            spec = np.fft.rfft(frame * self._win)
+            power = spec.real * spec.real + spec.imag * spec.imag
+            if self._noise is None:
+                # start from the first frame, but never above a quiet room (white noise at -50 dBFS):
+                # the doctor may start speaking at once, and speech must not be taken for noise
+                self._noise = np.minimum(power, self.QUIET_ROOM)
+            # noise floor per band: follows quiet moments quickly, rises only slowly (speech is not noise)
+            self._noise = np.where(power < self._noise, 0.8 * self._noise + 0.2 * power, self._noise * 1.005)
+            gain = np.maximum(self._floor, 1.0 - self._noise / np.maximum(power, 1e-12))
+            # gains may rise at once (speech onsets, word endings) but fall gently (no "musical" noise)
+            gain = np.maximum(gain, 0.6 * self._gain).astype(np.float32)
+            self._gain = gain
+            y = np.fft.irfft(spec * gain * self._hp, self.N).astype(np.float32) * self._win
+            out[i * self.H:(i + 1) * self.H] = self._overlap + y[:self.H]
+            self._overlap = y[self.H:]
+        if self._skip and len(out):
+            cut = min(self._skip, len(out))
+            out, self._skip = out[cut:], self._skip - cut
+        return out
+
+    def flush(self) -> np.ndarray:
+        """The audio still inside the filter (end of a recording)."""
+        if self.mode == "off":
+            return np.zeros(0, np.float32)
+        left = self.H - self._skip + len(self._pending)  # audio inside the filter
+        tail = self.process(np.zeros(self.N, np.float32))
+        self.reset()
+        return tail[:left]
+
+
 class Recorder:
     """Wraps a sounddevice input stream; audio is handed to the Segmenter on a worker thread.
 
     It also counts lost audio blocks (input overflows) and, if `keep_last` is set, keeps the
     whole recording in memory so it can be saved for diagnostics (see `save_last`)."""
 
-    def __init__(self, segmenter: Segmenter, device: str | int | None = None, keep_last: bool = True) -> None:
+    def __init__(self, segmenter: Segmenter, device: str | int | None = None, keep_last: bool = True,
+                 noise_filter: str = "gentle") -> None:
         self.segmenter = segmenter
+        self.noise_filter = noise_filter  # off | gentle | strong; read at each start
         self.device = device or None
         self.keep_last = keep_last
         self._q: queue.Queue[np.ndarray | None] = queue.Queue()
@@ -188,6 +275,7 @@ class Recorder:
     def start(self) -> None:
         import sounddevice as sd
         self.segmenter.reset()
+        self._filter = NoiseFilter(self.noise_filter)
         self._q = queue.Queue()
         self._blocks = []
         self.overflows = 0
@@ -221,8 +309,13 @@ class Recorder:
             if item is None:
                 break
             if self.keep_last:
-                self._blocks.append(item)
-            self.segmenter.feed(item)
+                self._blocks.append(item)  # raw microphone sound, for diagnostics
+            out = self._filter.process(item)
+            if len(out):
+                self.segmenter.feed(out)
+        tail = self._filter.flush()
+        if len(tail):
+            self.segmenter.feed(tail)
         self.segmenter.flush()
 
     def stop(self) -> None:

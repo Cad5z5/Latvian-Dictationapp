@@ -115,3 +115,54 @@ def test_recorder_keeps_last_recording(tmp_path):
     with wave.open(str(tmp_path / "a.wav")) as w:
         assert (w.getframerate(), w.getnchannels(), w.getnframes()) == (16000, 1, 16000)
     assert not Recorder(Segmenter()).save_last(tmp_path / "b.wav")
+
+
+def _rms(a):
+    return float(np.sqrt(np.mean(a * a)))
+
+
+def test_noise_filter_keeps_length_and_clean_speech():
+    from latvian_dictationapp.audio import NoiseFilter
+    sr = 16000
+    t = np.arange(3 * sr) / sr
+    tone = (0.3 * np.sin(2 * np.pi * 1000 * t)).astype(np.float32)
+    for n in (48000, 1000, 100):
+        f = NoiseFilter("gentle")
+        assert len(np.concatenate([f.process(tone[:n]), f.flush()])) == n
+    f = NoiseFilter("gentle")
+    out = np.concatenate([f.process(tone[i:i + 960]) for i in range(0, len(tone), 960)] + [f.flush()])
+    assert np.max(np.abs(out[:8000] - tone[:8000])) < 0.05   # speech at the very start is not cut
+    assert NoiseFilter("off").process(tone) is tone
+
+
+def test_noise_filter_removes_hum_and_hiss_but_keeps_fricatives():
+    """Background noise down, quiet high-frequency "s"/"š" sounds (word endings) kept."""
+    from latvian_dictationapp.audio import NoiseFilter
+    sr, rng = 16000, np.random.default_rng(0)
+    n = 6 * sr
+    noise = (0.01 * rng.standard_normal(n) + 0.05 * np.sin(2 * np.pi * 50 * np.arange(n) / sr)).astype(np.float32)
+    speech = np.zeros(n, np.float32)
+    tt = np.arange(sr) / sr
+    for k in range(2, 6):
+        voiced = 0.15 * np.sin(2 * np.pi * 300 * tt) * (tt < 0.6)
+        fric = np.convolve(0.02 * rng.standard_normal(sr) * ((tt > 0.6) & (tt < 0.75)), [1, -1], "same")
+        speech[k * sr:(k + 1) * sr] += (voiced + fric).astype(np.float32)
+    x = speech + noise
+    f = NoiseFilter("gentle")
+    out = np.concatenate([f.process(x[i:i + 960]) for i in range(0, n, 960)] + [f.flush()])
+    assert _rms(out[:2 * sr]) < 0.35 * _rms(x[:2 * sr])          # noise-only part: > 9 dB quieter
+    for k in range(2, 6):
+        a, b = k * sr + int(0.6 * sr), k * sr + int(0.75 * sr)
+        assert 0.8 < _rms(out[a:b]) / _rms(speech[a:b]) < 1.3       # fricative level kept
+
+
+def test_noise_filter_is_cheap():
+    import time
+
+    from latvian_dictationapp.audio import NoiseFilter
+    x = np.random.default_rng(1).standard_normal(60 * 16000).astype(np.float32) * 0.05
+    f = NoiseFilter("strong")
+    t0 = time.perf_counter()
+    for i in range(0, len(x), 960):
+        f.process(x[i:i + 960])
+    assert time.perf_counter() - t0 < 2.0   # 60 s of audio; about 0.1 s on a desktop CPU

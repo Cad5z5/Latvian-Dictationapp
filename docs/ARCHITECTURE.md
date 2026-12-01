@@ -19,7 +19,7 @@ flowchart LR
   seg -->|chunk audio| jr[(Journal<br/>SQLite + WAV)]
   seg -->|chunk audio| worker[Transcriber thread]
   worker -->|HTTP 127.0.0.1| srv[whisper-server<br/>child process<br/>CUDA / CPU]
-  srv -->|raw text| worker
+  srv -->|text + token probabilities| worker
   worker --> tp[TextProcessor<br/>commands, corrections,<br/>diacritics, spacing]
   tp --> ui[Main window<br/>editor]
   ui -->|autosave 2 s| jr
@@ -37,7 +37,9 @@ flowchart LR
 | `journal.py` | SQLite (WAL) session log: editor text every 2 s, chunk audio before recognition, chunk results. Unfinished sessions are offered for recovery at start; audio is deleted as soon as it is recognized. |
 | `controller.py` | Owns the engine, recorder, journal and text processor; runs the transcriber thread; exposes Qt signals to the UI. |
 | `desktop.py` | Global hotkey and push-to-talk (pynput) and Ctrl+V injection; Wayland fallbacks (`wtype`, `ydotool`, clipboard only). |
-| `ui/` | Main window, tray icon, settings, vocabulary editor, history. Latvian UI. |
+| `confidence.py` | Word confidence from whisper.cpp token probabilities; aligns the model's words to the processed text. |
+| `wordlist.py` | Reads and writes the personal term list and correction table (keeps the files' comment header); decides when to ask "Remember this?". |
+| `ui/` | Main window, tray icon, settings, vocabulary editor, `editor.py` (minimal-diff text updates, confidence tints, typed-replacement detection), `widgets.py` (level meter, "Remember this?" bar, recent dictations panel). Latvian UI. |
 | `selftest.py` | Headless benchmark: load time, real-time factor, peak VRAM (nvidia-smi) and RAM (psutil) against the limits. |
 | `evaluate.py` | `--evaluate`: WER, CER and term recall on a folder of test recordings. |
 | `main.py` | Entry point, single instance via `QLocalServer`, `--toggle`, `--selftest`, `--minimized`. |
@@ -87,7 +89,45 @@ a personal list is always added on top. Radiology is the first pack.
 **D8. Privacy.**
 No telemetry, no update checks, no network sockets except the localhost engine port. Audio is written to disk
 only until it is recognized (crash safety) and can be disabled (`keep_audio_until_done`). Finished texts are
-kept in a local history of the last 50 dictations in the user profile.
+kept as "recent dictations" (default the last 5, deleted after 7 days) plus any the doctor explicitly saves,
+in the local SQLite file with `secure_delete` on, so deleted text is overwritten (see D11).
+
+**D9. Confidence highlighting from token probabilities.**
+`whisper-server` is called with `response_format=verbose_json`, which returns, next to the same text, every
+token with its probability (whisper.cpp v1.9.2 merges multi-byte UTF-8 tokens, so Latvian letters are intact).
+A word's probability is the minimum of its tokens'. Because the shown text has been corrected, normalized and
+stripped of spoken commands, the model's words are aligned to the shown words with `difflib` (equal runs map
+one to one; short rewrites such as "trīs komats pieci" → "3,5" take the lowest probability). Starting
+thresholds: below 0.45 = unsure (yellow), below 0.15 = likely wrong (red), stored as `confidence_low` /
+`confidence_bad` in `settings.json`. `--evaluate` prints a calibration table (tinted words, share really
+wrong, share of errors caught) per threshold to tune them on real recordings. Tints are Qt extra selections:
+display only, never part of the text, removed as soon as the word is edited.
+
+**D9b. Microphone noise filter.**
+`audio.NoiseFilter` runs on the recorder thread before the Segmenter (the raw input is kept for diagnostics).
+Short-time FFT, 512-sample frames with 50 % overlap and square-root Hann windows (perfect reconstruction,
+16 ms delay): a high-pass ramp removes everything below 50-100 Hz, then a per-band noise floor (follows quiet
+moments fast, rises ~0.5 % per frame) drives a Wiener-like gain limited to -9 dB (gentle) or -14 dB (strong),
+with gains that rise instantly and fall slowly so onsets and quiet fricatives at word endings are not
+clipped and no "musical noise" appears. The noise estimate starts no higher than a quiet room (-50 dBFS), so
+speech at the very start of a recording is not taken for noise. Cost: about 0.1 s of CPU per minute of audio.
+Strong spectral denoising is known to hurt Whisper, hence the limited cut; `--evaluate --noise-filter`
+measures the effect on real recordings.
+
+**D10. Dictating at the cursor.**
+The controller keeps the text before the insertion point (`_session_text`, what the text processor appends
+to, so capitals and "dzēst pēdējo vārdu" work as before), the selected text being replaced, and the text after
+it (`_suffix`). `join_tail` fixes spacing at the join and drops Whisper's closing full stop when the following
+text continues the sentence. The editor applies every update as a minimal edit (common prefix/suffix), so the
+cursor, scroll position, the editor's own undo and the tints survive.
+
+**D11. Recent dictations and learning from corrections.**
+Finished texts are rows in the journal's `history` table with a `pinned` flag (saved). Unpinned rows are
+trimmed to `recent_keep` and to `recent_max_days`; a declined crash recovery now goes there instead of being
+deleted. "Remember this?" is offered only when a selected word is replaced (by voice, or by typing followed by
+a 1.5 s pause or moving away), the two sound alike (diacritics-insensitive similarity ≥ 0.6), at most 3 words
+change, and not only case or digits change; a correction rule is not offered for words under 4 letters, since
+it would apply everywhere. Nothing is saved without a click.
 
 ## Memory budget
 
