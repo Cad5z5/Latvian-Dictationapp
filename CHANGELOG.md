@@ -19,6 +19,14 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Settings: recent dictation count and automatic deletion (default 7 days), display switches, and a
   *Mani vārdi un labojumi…* button.
 
+- Noise filter for the microphone (*Iestatījumi → Trokšņu slāpēšana*: off / gentle (default) / strong):
+  removes hum and rumble below ~80 Hz and turns down steady background noise by at most 9 dB (14 dB strong),
+  keeping quiet "s/š/f" word endings. About 0.1 s of processor time per minute of audio. Diagnostics still
+  save the unfiltered sound. `--evaluate … --noise-filter gentle` compares accuracy with and without it.
+- Microphone quality in the status bar while recording ("Mikrofons: labi / par klusu / par skaļu /
+  trokšņains fons") and a one-time hint when the room is noisy.
+- Settings window scrolls on small screens.
+
 ### Changed (usability)
 - *Medicīniskā vārdnīca*: personal terms and corrections are edited as lists with Add / Delete buttons
   instead of raw text. The files and their format are unchanged.

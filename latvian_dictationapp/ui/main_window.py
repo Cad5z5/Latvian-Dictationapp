@@ -77,6 +77,9 @@ class MainWindow(QMainWindow):
 
         self.meter = LevelMeter()
         self.meter.setVisible(self.s.show_level_meter)
+        self.meter.too_noisy.connect(lambda: self.statusBar().showMessage(
+            "Telpā daudz fona trokšņa – aizveriet logu/durvis vai ieslēdziet stiprāku trokšņu slāpēšanu "
+            "(Iestatījumi).", 8000))
         self.meter.too_quiet.connect(lambda: self.statusBar().showMessage(
             "Mikrofons par klusu – runājiet tuvāk mikrofonam vai palieliniet tā skaļumu.", 8000))
 
@@ -131,6 +134,10 @@ class MainWindow(QMainWindow):
         self.busy_lbl = QLabel("")
         self.statusBar().addWidget(self.engine_lbl, 1)
         self.statusBar().addPermanentWidget(self.busy_lbl)
+        self.quality_lbl = QLabel("")
+        self.quality_lbl.setToolTip("Mikrofona skaņas kvalitāte ierakstot")
+        self.statusBar().addPermanentWidget(self.quality_lbl)
+        self.meter.quality.connect(self.quality_lbl.setText)
 
         # ---------------------------------------------------------- menus
         m = self.menuBar().addMenu("&Fails")

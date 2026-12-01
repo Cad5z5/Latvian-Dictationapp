@@ -129,6 +129,13 @@ def test_level_meter_zones(app):
     m.set_level(0.3, 1.0, True)
     assert m.zone == "loud"
     m.reset()
+    noisy, texts = [], []
+    m.too_noisy.connect(lambda: noisy.append(1))
+    m.quality.connect(texts.append)
+    for _ in range(60):
+        m.set_level(0.1, 0.3, True, 0.02)     # good voice, loud background (-34 dBFS)
+    assert noisy == [1] and texts[-1] == "Mikrofons: trokšņains fons"
+    m.reset()
     assert m.zone == "idle" and m.value == 0
 
 

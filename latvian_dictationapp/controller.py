@@ -77,7 +77,7 @@ class Controller(QObject):
     recording_changed = Signal(bool)
     text_changed = Signal(str)              # full editor text
     busy_changed = Signal(int)              # chunks waiting for recognition
-    level = Signal(float, float, bool)      # loudest frame RMS, peak sample, voice detected (level meter)
+    level = Signal(float, float, bool, float)  # loudest frame RMS, peak, voice detected, noise (level meter)
     error = Signal(str)
     session_done = Signal(str, bool)        # text added in this session, external (hotkey) session
     marks_added = Signal(list)              # [(start, end, level)] confidence tints in the current text

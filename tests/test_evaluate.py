@@ -22,3 +22,11 @@ def test_confidence_calibration_table():
     assert samples == [(0.9, False), (0.1, True), (0.5, False)]
     table = calibration(samples)
     assert "| p < 0.15 | 1/3 | 100% | 100% |" in table
+
+
+def test_evaluate_noise_filter_keeps_length():
+    import numpy as np
+
+    from latvian_dictationapp.evaluate import apply_noise_filter
+    pcm = (np.random.default_rng(0).standard_normal(16000) * 1000).astype("<i2").tobytes()
+    assert len(apply_noise_filter(pcm, "gentle")) == len(pcm)

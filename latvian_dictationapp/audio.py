@@ -66,11 +66,12 @@ class Segmenter:
         self._meter_rms = 0.0   # loudest frame since the meter last looked
         self._meter_peak = 0.0  # highest sample since the meter last looked (clipping)
 
-    def take_meter(self) -> tuple[float, float, bool]:
-        """(loudest frame RMS, highest sample, voice detected) since the last call; for the level meter."""
+    def take_meter(self) -> tuple[float, float, bool, float]:
+        """(loudest frame RMS, highest sample, voice detected, background noise RMS) since the last
+        call; for the level meter and its quality hints."""
         rms, peak = self._meter_rms, self._meter_peak
         self._meter_rms = self._meter_peak = 0.0
-        return rms, peak, self._in_speech
+        return rms, peak, self._in_speech, self._noise
 
     def _is_speech(self, rms: float) -> bool:
         thr = max(0.008, self._noise * 3.0)

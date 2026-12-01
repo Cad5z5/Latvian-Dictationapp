@@ -103,6 +103,17 @@ thresholds: below 0.45 = unsure (yellow), below 0.15 = likely wrong (red), store
 wrong, share of errors caught) per threshold to tune them on real recordings. Tints are Qt extra selections:
 display only, never part of the text, removed as soon as the word is edited.
 
+**D9b. Microphone noise filter.**
+`audio.NoiseFilter` runs on the recorder thread before the Segmenter (the raw input is kept for diagnostics).
+Short-time FFT, 512-sample frames with 50 % overlap and square-root Hann windows (perfect reconstruction,
+16 ms delay): a high-pass ramp removes everything below 50-100 Hz, then a per-band noise floor (follows quiet
+moments fast, rises ~0.5 % per frame) drives a Wiener-like gain limited to -9 dB (gentle) or -14 dB (strong),
+with gains that rise instantly and fall slowly so onsets and quiet fricatives at word endings are not
+clipped and no "musical noise" appears. The noise estimate starts no higher than a quiet room (-50 dBFS), so
+speech at the very start of a recording is not taken for noise. Cost: about 0.1 s of CPU per minute of audio.
+Strong spectral denoising is known to hurt Whisper, hence the limited cut; `--evaluate --noise-filter`
+measures the effect on real recordings.
+
 **D10. Dictating at the cursor.**
 The controller keeps the text before the insertion point (`_session_text`, what the text processor appends
 to, so capitals and "dzēst pēdējo vārdu" work as before), the selected text being replaced, and the text after

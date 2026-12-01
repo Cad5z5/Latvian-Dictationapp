@@ -1,6 +1,9 @@
 """Accuracy evaluation on a folder of test recordings.
 
-  Latvian-Dictationapp --evaluate FOLDER [--q5] [--cpu] [--out report.md]
+  Latvian-Dictationapp --evaluate FOLDER [--q5] [--cpu] [--noise-filter off|gentle|strong] [--out report.md]
+
+--noise-filter runs the recordings through the app's microphone noise filter first (default: off, the
+recordings as they are). Run once with "off" and once with "gentle" to see whether the filter helps.
 
 FOLDER holds pairs:  case1.wav + case1.txt  (16 kHz mono WAV, reference text in UTF-8).
 The reference is written as the final report should look ("Plaušu lauki ... nekonstatē.").
@@ -91,12 +94,25 @@ def _word_samples(text: str, spans: list[tuple[int, int, float]], wrong: list[bo
     return [(p, wrong[starts[s]]) for s, _e, p in spans if s in starts and starts[s] < len(wrong)]
 
 
+def apply_noise_filter(pcm16: bytes, mode: str) -> bytes:
+    """The app's microphone noise filter applied to a recording, in 60 ms blocks like the microphone."""
+    import numpy as np
+
+    from latvian_dictationapp.audio import NoiseFilter
+    x = np.frombuffer(pcm16, "<i2").astype(np.float32) / 32768
+    f = NoiseFilter(mode)
+    y = np.concatenate([f.process(x[i:i + 960]) for i in range(0, len(x), 960)] + [f.flush()])
+    return (np.clip(y, -1, 1) * 32767).astype("<i2").tobytes()
+
+
 def run(argv: list[str]) -> int:
-    folder = next((Path(a) for a in argv if not a.startswith("-")), None)
+    folder = next((Path(a) for i, a in enumerate(argv) if not a.startswith("-")
+                   and (i == 0 or argv[i - 1] not in ("--out", "--noise-filter"))), None)
     if not folder or not folder.is_dir():
         print(__doc__)
         return 2
     out_path = Path(argv[argv.index("--out") + 1]) if "--out" in argv else None
+    nf = argv[argv.index("--noise-filter") + 1] if "--noise-filter" in argv else "off"
     s = config.Settings.load()
     quant = "q5_0" if "--q5" in argv else s.model
     server, model = config.find_server_binary(), config.find_model(quant)
@@ -123,6 +139,8 @@ def run(argv: list[str]) -> int:
                     print(f"skip {wav.name}: needs 16 kHz mono 16-bit")
                     continue
                 pcm = w.readframes(w.getnframes())
+            if nf != "off":
+                pcm = apply_noise_filter(pcm, nf)
                 secs = w.getnframes() / 16000
             tp = TextProcessor.from_files(config.user_file("voice_commands_lv.json"),
                                           config.user_file("corrections_lv.txt"), files,
@@ -150,7 +168,7 @@ def run(argv: list[str]) -> int:
     if not rows:
         print("no .wav + .txt pairs found")
         return 2
-    lines = [f"# Evaluation: {model.name} on {device}", "",
+    lines = [f"# Evaluation: {model.name} on {device}, noise filter {nf}", "",
              f"Overall: **WER {te / max(tw, 1):.1%}**, CER {tce / max(tc, 1):.1%}, "
              f"vocabulary terms recognized {tf}/{tp_}", "",
              "| Case | Audio s | Time s | WER | CER | Terms |", "|---|---|---|---|---|---|"]

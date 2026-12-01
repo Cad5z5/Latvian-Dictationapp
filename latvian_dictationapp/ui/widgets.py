@@ -29,12 +29,17 @@ class LevelMeter(QWidget):
     """
 
     too_quiet = Signal()  # voice heard but too quiet for ~3 s in one recording
+    too_noisy = Signal()  # loud background noise between words for ~3 s in one recording
+    quality = Signal(str)  # short status text: "Mikrofons: labi" etc.; "" when not recording
 
     FLOOR_DB = -60.0
     QUIET_DB = -35.0      # loudest frame of the voice below this = too quiet
     LOUD_DB = -6.0        # voice louder than this is about to clip
     CLIP_PEAK = 0.98      # a sample this close to full scale = clipping
     QUIET_SECONDS = 3.0
+    NOISY_DB = -42.0      # background between words louder than this = noisy room
+    QUALITY = {"idle": "", "quiet": "Mikrofons: par klusu", "good": "Mikrofons: labi",
+               "loud": "Mikrofons: par skaļu", "noisy": "Mikrofons: trokšņains fons"}
 
     COLORS = {"idle": QColor(150, 150, 150, 90), "quiet": QColor(230, 160, 0),
               "good": QColor(56, 160, 70), "loud": QColor(210, 50, 50)}
@@ -50,14 +55,28 @@ class LevelMeter(QWidget):
         self._clip_until = 0.0
         self._quiet_s = 0.0
         self._warned = False
+        self._noisy_s = 0.0
+        self._noisy_warned = False
+        self._quality = ""
         self.setToolTip(self.TIPS["idle"])
 
     def reset(self) -> None:
         self.value, self.zone, self._quiet_s, self._warned = 0.0, "idle", 0.0, False
+        self._noisy_s, self._noisy_warned = 0.0, False
+        self._clip_until = 0.0
         self.setToolTip(self.TIPS["idle"])
+        self._set_quality("idle")
         self.update()
 
-    def set_level(self, rms: float, peak: float, voice: bool, dt_s: float = 0.06) -> None:
+    def _set_quality(self, key: str) -> None:
+        text = self.QUALITY[key]
+        if text != self._quality:
+            self._quality = text
+            self.quality.emit(text)
+
+    def set_level(self, rms: float, peak: float, voice: bool, noise: float = 0.0, dt_s: float = 0.06) -> None:
+        """rms/peak: loudest frame and sample since the last call; voice: speech detected;
+        noise: background level between words (RMS)."""
         db = 20 * math.log10(max(rms, 1e-6))
         target = min(1.0, max(0.0, (db - self.FLOOR_DB) / -self.FLOOR_DB))
         # fast rise, slow fall: easy to read
@@ -76,9 +95,18 @@ class LevelMeter(QWidget):
             if self._quiet_s >= self.QUIET_SECONDS and not self._warned:
                 self._warned = True
                 self.too_quiet.emit()
+        noisy = noise > 0 and 20 * math.log10(noise) > self.NOISY_DB
+        if noisy:
+            self._noisy_s += dt_s
+            if self._noisy_s >= self.QUIET_SECONDS and not self._noisy_warned:
+                self._noisy_warned = True
+                self.too_noisy.emit()
+        else:
+            self._noisy_s = 0.0
         if zone != self.zone:
             self.zone = zone
             self.setToolTip(self.TIPS[zone])
+        self._set_quality("noisy" if zone == "good" and self._noisy_s >= self.QUIET_SECONDS else zone)
         self.update()
 
     def paintEvent(self, _e) -> None:  # noqa: N802

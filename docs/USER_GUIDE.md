@@ -31,6 +31,13 @@ Zem pogām ir plāna **mikrofona skaļuma josla**. Ierakstot tā rāda:
 
 Joslu var paslēpt: *Skats → Mikrofona skaļuma josla* (noņemiet ķeksīti).
 
+Ierakstot apakšējā joslā labajā pusē redzams arī īss vērtējums, piem., **„Mikrofons: labi”** vai
+**„Mikrofons: trokšņains fons”**.
+
+**Trokšņu slāpēšana** (*Rīki → Iestatījumi*) noņem dūkoņu un pastāvīgu fona troksni (ventilators,
+kondicionieris, dators). Runu tā nemaina. Iespējas: *Izslēgta*, *Viegla (ieteicama)*, *Stipra (trokšņainā
+telpā)*. Ja pēc ieslēgšanas atpazīšana kļūst sliktāka, izvēlieties *Izslēgta*.
+
 ## Diktēšana teksta vidū un vārda aizstāšana
 
 - **Ievietot teikumu vidū:** noklikšķiniet vietā, kur jāparādās tekstam, un nospiediet **● Ierakstīt**.
