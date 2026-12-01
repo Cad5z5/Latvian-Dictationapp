@@ -132,3 +132,40 @@ def test_live_preview_is_replaced_by_final_text(tmp_path, monkeypatch):
     assert shown[-1] == "Deguna starpsiena bez būtiskas deviācijas."
     ctl.recording = False
     ctl.shutdown()
+
+
+def test_settings_and_diagnostics_zip(tmp_path, monkeypatch):
+    monkeypatch.setenv("LVDICT_USER_DIR", str(tmp_path / "user"))
+    import zipfile
+
+    import numpy as np
+    from PySide6.QtWidgets import QApplication
+
+    from latvian_dictationapp import config
+    from latvian_dictationapp.controller import Controller
+    from latvian_dictationapp.ui.dialogs import SettingsDialog
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    s = config.Settings()
+    ctl = Controller(s)
+    d = SettingsDialog(s, ["Mic"])
+    d.preview.setChecked(False)
+    d.short.setChecked(False)
+    d.apply()
+    ctl.apply_audio_settings()
+    assert ctl.segmenter.on_partial is None and ctl.segmenter.short_after_frames > 10**6
+    assert config.Settings.load().short_pauses is False
+
+    ctl.recorder.last_audio = np.zeros(16000, np.float32)
+    ctl._chunk_log = ["chunk 1: 1.0 s", "text  1: 'x'"]
+    out = ctl.save_diagnostics(tmp_path / "diag.zip")
+    names = zipfile.ZipFile(out).namelist()
+    assert "last-recording.wav" in names and "last-recording.txt" in names
+    assert any(n.startswith("logs/") for n in names) or not list((config.user_dir() / "logs").glob("*"))
+    ctl.shutdown()
+
+
+def test_gpu_leaves_cpu_for_audio():
+    from latvian_dictationapp import config
+    assert config.auto_threads(0, gpu=True) <= max(1, (__import__("os").cpu_count() or 4) // 2)
+    assert config.auto_threads(3, gpu=True) == 3

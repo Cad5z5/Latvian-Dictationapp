@@ -105,6 +105,7 @@ Kā izslēgt (ja izlēmāt par B):
 | Uzstādītājs saka, ka modelis nav atrasts | Programma to pajautās pirmajā palaišanā: **Labi**, izvēlieties `ggml-model-q8_0.bin`, **Atvērt**, pagaidiet minūti. |
 | Apakšā sarkans teksts vai "Runas dzinējs nestartēja" | Ekrānuzņēmums un nosūtiet programmas nodevējam. |
 | Runājot nekas nenotiek | Pārbaudiet mikrofonu: **Rīki → Iestatījumi → Mikrofons**, izvēlieties savu, **Saglabāt**. |
+| Teksts sajaukts, vārdi pārgriezti ("devi*"), daudz "?" | **Palīdzība → Saglabāt diagnostiku**, nosūtiet failu no darbvirsmas programmas nodevējam. Pagaidām: **Rīki → Iestatījumi**, noņemiet ķeksi *Garās frāzēs izvadīt tekstu arī pie īsām pauzēm*, **Saglabāt**. |
 | Teksts parādās ļoti lēni | Visticamāk, datoram nav NVIDIA kartes (apakšā "CPU"). Runājiet īsākās frāzēs ar pauzēm. |
 
 ---

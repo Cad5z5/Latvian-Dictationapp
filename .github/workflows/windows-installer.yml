@@ -120,6 +120,10 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          # v0.1.0-alpha.1 and similar are pre-releases; notes come from docs/releases/<tag>.md
+          name: "Latvian-Dictationapp ${{ github.ref_name }}"
+          body_path: docs/releases/${{ github.ref_name }}.md
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
             dist/*-setup.exe
             dist/ggml-model-*.bin

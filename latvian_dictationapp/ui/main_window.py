@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+from pathlib import Path
 
 from PySide6.QtCore import QByteArray, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QFont, QGuiApplication, QKeySequence
@@ -146,6 +147,7 @@ class MainWindow(QMainWindow):
         self._act(m, "Iestatījumi…", self.edit_settings)
         m = self.menuBar().addMenu("&Palīdzība")
         self._act(m, "Sistēmas pārbaude (ātrums un atmiņa)…", self.run_selftest)
+        self._act(m, "Saglabāt diagnostiku (pēdējais ieraksts un žurnāls)…", self.save_diagnostics)
         self._act(m, "Par programmu", self.about)
         self._act(self, "", self.copy_text, "Ctrl+Shift+C")
         self._act(self, "", self.insert_text, "Ctrl+Return")
@@ -448,7 +450,7 @@ class MainWindow(QMainWindow):
             self.ctl.apply_history_settings()
             if rules:
                 self.ctl.reload_text_rules()
-            self.ctl.segmenter.silence_frames = max(1, self.s.silence_ms // 30)
+            self.ctl.apply_audio_settings()
             if restart:
                 if self.ctl.recording:
                     self.ctl.stop("settings changed")
@@ -458,6 +460,25 @@ class MainWindow(QMainWindow):
         SelfTestDialog(self.ctl, self).exec()
         if not self.ctl.engine_ready and not (self.ctl.engine and self.ctl.engine.running):
             self.ctl.start_engine()  # the check stopped the app's engine to measure on its own
+
+    def save_diagnostics(self) -> None:
+        import time
+
+        from PySide6.QtCore import QStandardPaths
+        desk = QStandardPaths.writableLocation(QStandardPaths.DesktopLocation) or str(config.user_dir())
+        dest = Path(desk) / f"{APP_NAME}-diagnostika-{time.strftime('%Y%m%d-%H%M')}.zip"
+        if self.ctl.recording:
+            self.ctl.stop("diagnostics")
+        try:
+            self.ctl.save_diagnostics(dest)
+        except OSError as e:
+            QMessageBox.warning(self, APP_NAME, f"Neizdevās saglabāt diagnostiku: {e}")
+            return
+        QMessageBox.information(
+            self, APP_NAME,
+            f"Diagnostika saglabāta uz darbvirsmas:\n{dest.name}\n\nTajā ir pēdējais ieraksts (balss), tā teksts un "
+            "programmas žurnāls. Nosūtiet šo failu programmas nodevējam. Ja ierakstā bija pacienta dati, "
+            "sūtiet tikai drošā veidā vai ierakstiet testa tekstu no jauna.")
 
     def show_history(self) -> None:
         self.set_recent_visible(True)
