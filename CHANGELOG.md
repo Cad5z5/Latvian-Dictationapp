@@ -6,6 +6,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Fixed
+- Windows: the installed program did not start (PyInstaller 6.11 could not bundle NumPy 2.5). Updated to PyInstaller 6.22.3;
+  fatal start-up errors are now written to app.log.
 - Made-up sentences from a click or breath at the start of recording are dropped (too many words for the audio length).
 - Closing the terminal or logging out quits cleanly, so the dictation goes to history instead of crash recovery.
 - Linux: the speech engine was killed about a second after it started (it was tied to a short-lived thread),
