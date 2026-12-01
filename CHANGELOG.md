@@ -5,6 +5,12 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
+### Fixed
+- After *Sistēmas pārbaude* the app's engine is started again (it stayed stopped until the next chunk).
+- Chunk numbers no longer restart with each recording, so a second recording no longer overwrites the first
+  one's crash-recovery entries.
+- Recording start/stop is logged with its source (button, F9, hotkey, tray, push-to-talk) and each chunk's length.
+
 ### Added
 - Radiology pack: 17 more terms and phrases (neuro, abdominal, chest report phrasing) from the project owner, merged with the first list into one deduplicated list (138 terms).
 - Test that dictates a complete chest X-ray report with spoken punctuation.
@@ -22,6 +28,17 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - App icon and Store logos generated at build time (`packaging/make_icons.py`).
 
 ### Changed
+- Live preview: words appear while you speak (GPU), corrected when the phrase is finished.
+- Continuous reading is split at short (300 ms) pauses once a chunk is over 5 s, and pauses are found relative
+  to the voice level in noisy rooms. Before, every chunk waited for the 25 s limit (found in the first real test).
+- Punctuation default is now *automatic + spoken*: the model's punctuation and capitals are kept, "punkts" etc.
+  still override them. Existing settings are migrated.
+- Recognition prompt puts vocabulary terms related to the current report first.
+- Vocabulary packs can ship corrections (`data/vocab/<pack>.corrections.txt`); corrections accept `stem*`
+  patterns that keep the word ending. Radiology pack: corrections and terms from the first real test
+  (processus uncinatus, sfenoidālie, crista galli, Šmorļa trūce, starpskriemeļu, retrolistēze, …).
+- Diacritic restoration no longer changes word endings ("mugurkaula" stayed valid, was turned into "mugurkaulā").
+- "TH12" → "Th12"; number ranges keep their hyphen ("2,5-3 mm").
 - CPU threads default to automatic instead of 4 (CPU mode was slower than real time on a 16-thread PC).
 - Installer wizard in English (Inno Setup has no official Latvian translation).
 - Windows download is now one `setup.exe` (~0.8 GB) plus the plain model file next to it, published on a

@@ -25,9 +25,9 @@ from latvian_dictationapp.numbers_lv import normalize_numbers
 _LV_STRIP = str.maketrans("āčēģīķļņšūžĀČĒĢĪĶĻŅŠŪŽ", "acegiklnsuzACEGIKLNSUZ")
 
 # A "word" is letters/digits, optionally joined by inner hyphens, or a number
-# with a decimal separator (3.5 / 3,5). Everything else that is not space is
+# with a decimal separator or a range (3.5 / 3,5 / 2,5-3). Everything else that is not space is
 # punctuation produced by the model.
-_TOKEN_RE = re.compile(r"\d+(?:[.,–]\d+)+|[^\W_]+(?:-[^\W_]+)*|[^\w\s]", re.UNICODE)
+_TOKEN_RE = re.compile(r"\d+(?:[.,–-]\d+)+|[^\W_]+(?:-[^\W_]+)*|[^\w\s]", re.UNICODE)
 
 # Phrases Whisper is known to invent on silence or noise (Latvian + English).
 DEFAULT_HALLUCINATIONS = [
@@ -85,9 +85,9 @@ class TextProcessor:
     corrections: list[tuple[str, str]] = field(default_factory=list)
     vocabulary: list[str] = field(default_factory=list)
     hallucinations: list[str] = field(default_factory=lambda: list(DEFAULT_HALLUCINATIONS))
+    # "auto":   keep the model's punctuation; spoken commands ("punkts") override it
     # "spoken": only spoken commands produce punctuation (model punctuation removed)
-    # "auto":   keep the model's punctuation as well
-    punctuation_mode: str = "spoken"
+    punctuation_mode: str = "auto"
     commands_enabled: bool = True
     numbers_to_digits: bool = True
     templates: dict[str, str] = field(default_factory=dict)
@@ -108,23 +108,35 @@ class TextProcessor:
                 self._commands[self._key(phrase)] = ("template", body)
         self._max_cmd = max((len(k) for k in self._commands), default=0)
 
+        # "wrong => right" on whole words; a trailing * on both sides keeps the word ending,
+        # so one line covers every inflected form ("sveno* => sfeno*")
         self._corr = []
         for wrong, right in self.corrections:
-            pat = re.compile(r"(?<!\w)" + r"\s+".join(map(re.escape, wrong.split())) + r"(?!\w)",
-                             re.IGNORECASE | re.UNICODE)
-            self._corr.append((pat, right))
+            words = wrong.split()
+            stem = words[-1].endswith("*") and right.endswith("*")
+            if stem:
+                words[-1] = words[-1].rstrip("*")
+                right = right.rstrip("*")
+            body = r"\s+".join(map(re.escape, words))
+            pat = re.compile(r"(?<!\w)" + body + (r"(\w*)" if stem else r"(?!\w)"), re.IGNORECASE | re.UNICODE)
+            self._corr.append((pat, right, stem))
 
         # diacritic restoration map: plain form -> correct form, only if unambiguous
         words: dict[str, set[str]] = {}
         self._known = set()
+        self._keep_case = {w.lower(): w for term in self.vocabulary for w in _TOKEN_RE.findall(term)
+                           if w[0].isupper()}
         for term in self.vocabulary:
             for w in _TOKEN_RE.findall(term.lower()):
                 if not w[0].isalpha():
                     continue
                 self._known.add(w)
                 words.setdefault(strip_diacritics(w), set()).add(w)
-        self._restore = {plain: next(iter(forms)) for plain, forms in words.items()
-                         if len(forms) == 1 and next(iter(forms)) != plain and plain not in self._known}
+        # Not when the only difference is in the last two letters: Latvian case endings differ there
+        # ("mugurkaula" genitive vs "mugurkaulā" locative), so both forms are valid words.
+        self._restore = {plain: form for plain, forms in words.items() if len(forms) == 1
+                         for form in forms
+                         if form != plain and plain not in self._known and form[:-2] != plain[:-2]}
 
         self._halluc = [self._norm(h) for h in self.hallucinations if h.strip()]
 
@@ -137,7 +149,7 @@ class TextProcessor:
         return " ".join(w.lower() for w in _TOKEN_RE.findall(s) if w[0].isalnum())
 
     @classmethod
-    def from_files(cls, commands_json: Path | None, corrections_txt: Path | None,
+    def from_files(cls, commands_json: Path | None, corrections_txt: Path | list[Path] | None,
                    vocabulary_txt: Path | list[Path] | None, templates_txt: Path | None = None,
                    **kw) -> TextProcessor:
         punct, actions = {}, {}
@@ -146,7 +158,7 @@ class TextProcessor:
             punct = data.get("punctuation", {})
             actions = data.get("actions", {})
         return cls(punctuation=punct, actions=actions,
-                   corrections=load_corrections(corrections_txt),
+                   corrections=load_corrections_files(corrections_txt),
                    vocabulary=[t for _, t in load_vocabularies(vocabulary_txt)],
                    templates=load_templates(templates_txt), **kw)
 
@@ -159,8 +171,8 @@ class TextProcessor:
 
     def correct(self, raw: str) -> str:
         s = raw
-        for pat, right in self._corr:
-            s = pat.sub(right, s)
+        for pat, right, stem in self._corr:
+            s = pat.sub((lambda m, r=right: r + m.group(1)) if stem else (lambda m, r=right: r), s)
         if self._restore:
             def fix(m: re.Match) -> str:
                 w = m.group(0)
@@ -253,8 +265,13 @@ class TextProcessor:
                 result, cap_next = self._punct(result, tok.text, tok.sub, cap_next)
                 continue
             word = tok.text
+            proper = self._keep_case.get(word.lower())
+            if proper:
+                word = proper
             if cap_next:
                 word = word[0].upper() + word[1:]
+            elif proper:
+                pass
             elif self._is_titlecase(word):
                 # the model capitalized after punctuation we removed / at chunk start
                 word = word[0].lower() + word[1:]
@@ -264,6 +281,14 @@ class TextProcessor:
             self._history.append(before)
             del self._history[:-200]
         return result
+
+    def preview(self, raw: str, text: str = "", capitalize_start: bool = True) -> str:
+        """Like apply(), for the live preview of a chunk still being spoken: leaves the undo history alone."""
+        saved = list(self._history)
+        try:
+            return self.apply(raw, text, capitalize_start)
+        finally:
+            self._history = saved
 
     # ---------------------------------------------------------------- helpers
     @staticmethod
@@ -413,22 +438,40 @@ def load_corrections(path: Path | None) -> list[tuple[str, str]]:
     return out
 
 
+def load_corrections_files(paths: Path | list[Path] | None) -> list[tuple[str, str]]:
+    """Several correction tables; earlier files first (the user's own table wins)."""
+    if paths is None:
+        return []
+    if isinstance(paths, (str, Path)):
+        paths = [Path(paths)]
+    return [c for p in paths for c in load_corrections(p)]
+
+
 def build_prompt(vocab: list[tuple[bool, str]], max_chars: int = 600, context: str = "") -> str:
     """Whisper's prompt holds ~224 tokens. Latvian costs ~1 token per 2-3 chars,
-    so stay around 600 chars: starred terms first, then the rest, then the tail
-    of what was dictated so far for continuity."""
-    tail = context[-160:].split(" ", 1)[-1] if context else ""
+    so stay around 600 chars: terms related to what is being dictated first (they
+    share a word stem with the recent text), then starred terms, then the rest, then
+    the tail of what was dictated so far for continuity."""
+    tail = context[-160:]
+    if len(context) > 160:
+        tail = tail.split(" ", 1)[-1]  # start at a whole word
     budget = max_chars - len(tail)
+    recent = {w[:6] for w in re.findall(r"[^\W\d_]{5,}", context[-1500:].lower())}
+
+    def related(term: str) -> bool:
+        return any(w[:6] in recent for w in re.findall(r"[^\W\d_]{5,}", term.lower()))
+
+    order = [t for star, t in vocab if star and related(t)] + \
+            [t for star, t in vocab if not star and related(t)] + \
+            [t for star, t in vocab if star and not related(t)] + \
+            [t for star, t in vocab if not star and not related(t)]
     parts: list[str] = []
     used = 0
-    for star_pass in (True, False):
-        for star, term in vocab:
-            if star != star_pass:
-                continue
-            if used + len(term) + 2 > budget:
-                break
-            parts.append(term)
-            used += len(term) + 2
+    for term in order:
+        if used + len(term) + 2 > budget:
+            continue
+        parts.append(term)
+        used += len(term) + 2
     prompt = ", ".join(parts)
     if prompt:
         prompt += "."

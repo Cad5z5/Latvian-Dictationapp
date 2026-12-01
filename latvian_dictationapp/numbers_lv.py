@@ -50,7 +50,7 @@ MULT = {"reiz", "x", "×", "uz"}
 RANGE = {"līdz"}
 DECIMAL = {"komats"}
 
-_TOKEN = re.compile(r"\d+(?:[.,–]\d+)*|[^\W_]+(?:-[^\W_]+)*|[^\w\s]", re.UNICODE)
+_TOKEN = re.compile(r"\d+(?:[.,–-]\d+)*|[^\W_]+(?:-[^\W_]+)*|[^\w\s]", re.UNICODE)
 
 
 def _is_numword(w: str) -> bool:
@@ -114,6 +114,12 @@ def normalize_numbers(text: str) -> str:
     i = 0
     while i < len(toks):
         t = toks[i]
+        # "TH12", "th12", "Th 12" -> "Th12"
+        m = re.fullmatch(r"(?i)(th)(\d+)", t)
+        if m:
+            t = toks[i] = "Th" + m.group(2)
+        elif t.lower() == "th" and t != "Th":
+            t = toks[i] = "Th"
         # vertebra: "L" + number
         if t in VERTEBRA and i + 1 < len(toks):
             v, n = parse_number(toks, i + 1)

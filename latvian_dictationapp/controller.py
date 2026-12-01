@@ -44,6 +44,7 @@ class Controller(QObject):
     error = Signal(str)
     session_done = Signal(str, bool)        # text added in this session, external (hotkey) session
     _raw_ready = Signal(int, int, str, bool, bool)  # session, seq, raw, ok, final
+    _partial_ready = Signal(int, int, str)          # session, seq, raw of the chunk still being spoken
 
     def __init__(self, settings: config.Settings) -> None:
         super().__init__()
@@ -67,12 +68,18 @@ class Controller(QObject):
         self.recording = False
         self._pending = 0
 
-        self.segmenter = Segmenter(settings.silence_ms, settings.max_chunk_s, on_chunk=self._on_chunk)
+        self.segmenter = Segmenter(settings.silence_ms, settings.max_chunk_s, on_chunk=self._on_chunk,
+                                   on_partial=self._on_partial if settings.live_preview else None)
+        self._partial: _Job | None = None   # newest unfinished-chunk audio, replaced, never queued
+        self._partial_lock = threading.Lock()
+        self._done_seq = 0                  # highest chunk whose final text is in the editor
+        self._shown = ""                    # editor text including the live preview
         self.recorder = Recorder(self.segmenter, settings.input_device or None)
         self._jobs: queue.Queue[_Job | None] = queue.Queue()
         self._worker = threading.Thread(target=self._work, daemon=True, name="transcriber")
         self._worker.start()
         self._raw_ready.connect(self._apply_raw)
+        self._partial_ready.connect(self._apply_partial)
 
         self._autosave = QTimer(self)
         self._autosave.setInterval(2000)
@@ -88,9 +95,11 @@ class Controller(QObject):
     def reload_text_rules(self) -> None:
         packs = config.vocab_packs()
         files = [self.vocab_path] + [packs[n] for n in self.settings.vocab_packs if n in packs]
+        # a pack may ship its own corrections next to it: <pack>.corrections.txt
+        pack_corr = [packs[n].with_suffix(".corrections.txt") for n in self.settings.vocab_packs if n in packs]
         self.vocab = load_vocabularies(files)
         self.proc = TextProcessor.from_files(
-            self.cmd_path, self.corr_path, files, self.templates_path,
+            self.cmd_path, [self.corr_path] + pack_corr, files, self.templates_path,
             punctuation_mode=self.settings.punctuation_mode, commands_enabled=self.settings.voice_commands,
             numbers_to_digits=self.settings.numbers_to_digits)
 
@@ -146,15 +155,16 @@ class Controller(QObject):
         self.journal.close()
 
     # ---------------------------------------------------------------- recording
-    def toggle(self, external: bool = False) -> None:
+    def toggle(self, external: bool = False, source: str = "") -> None:
         if self.recording:
-            self.stop()
+            self.stop(source)
         else:
-            self.start(external)
+            self.start(external, source)
 
-    def start(self, external: bool = False) -> None:
+    def start(self, external: bool = False, source: str = "") -> None:
         if self.recording:
             return
+        log.info("recording start (%s), device=%r", source or "app", self.settings.input_device or "default")
         self.external = external
         if external:
             # hotkey dictation into another app: a fresh text, shown below the editor content
@@ -177,15 +187,26 @@ class Controller(QObject):
         self.recording = True
         self.recording_changed.emit(True)
 
-    def stop(self) -> None:
+    def stop(self, source: str = "") -> None:
         if not self.recording:
             return
+        log.info("recording stop (%s)", source or "app")
         self.recording = False
         self.recorder.stop()  # flushes the segmenter -> final job
         self.recording_changed.emit(False)
 
+    def _on_partial(self, seq: int, pcm16: bytes) -> None:  # recorder thread
+        if not self.engine_ready or not (self.engine and self.engine.device.startswith("GPU")):
+            return  # on CPU a preview would slow down the real recognition
+        with self._partial_lock:
+            self._partial = _Job(self.session_id or 0, seq, pcm16)
+
     def _on_chunk(self, chunk: Chunk) -> None:  # recorder thread
         sid = self.session_id if self.session_id is not None else 0
+        if chunk.pcm16:
+            log.info("chunk %d: %.1f s", chunk.seq, chunk.seconds)
+        with self._partial_lock:
+            self._partial = None
         if chunk.pcm16:
             try:
                 self.journal.add_chunk(sid, chunk.seq, chunk.pcm16)
@@ -197,7 +218,18 @@ class Controller(QObject):
 
     def _work(self) -> None:  # transcriber thread
         while True:
-            job = self._jobs.get()
+            try:
+                job = self._jobs.get(timeout=0.05)
+            except queue.Empty:
+                with self._partial_lock:
+                    part, self._partial = self._partial, None
+                if part is not None and self.engine_ready and self.engine is not None:
+                    try:
+                        raw = self.engine.transcribe(part.pcm16, build_prompt(self.vocab, context=self._session_text))
+                        self._partial_ready.emit(part.session, part.seq, raw)
+                    except EngineError:
+                        log.debug("preview failed", exc_info=True)
+                continue
             if job is None:
                 return
             if not job.pcm16:
@@ -216,7 +248,16 @@ class Controller(QObject):
                 raw, ok = "", False
             self._raw_ready.emit(job.session, job.seq, raw, ok, job.final)
 
+    def _apply_partial(self, session: int, seq: int, raw: str) -> None:  # GUI thread
+        if not self.recording or seq <= self._done_seq or not raw.strip():
+            return
+        preview = self.proc.preview(raw, self._session_text, capitalize_start=self.settings.capitalize_start)
+        self._shown = self._prefix + preview
+        self.text_changed.emit(self._shown)
+
     def _apply_raw(self, session: int, seq: int, raw: str, ok: bool, final: bool) -> None:  # GUI thread
+        if raw is not None and seq < 90000:
+            self._done_seq = max(self._done_seq, seq)
         if raw or not final:
             self._pending = max(0, self._pending - 1)
             self.busy_changed.emit(self._pending)
@@ -227,6 +268,8 @@ class Controller(QObject):
             self._session_text = self.proc.apply(raw, self._session_text,
                                                  capitalize_start=self.settings.capitalize_start)
             self._set_text(self._prefix + self._session_text)
+        elif self._shown and self._shown != self.text:
+            self._set_text(self.text)  # a preview of audio that held no words: take it back
         if final and not self.recording:
             added = self._session_text.removeprefix(self._session_start)
             self.session_done.emit(added.strip(), self.external)
@@ -234,13 +277,14 @@ class Controller(QObject):
 
     def _set_text(self, text: str) -> None:
         self.text = text
+        self._shown = text
         self._dirty = True
         self.text_changed.emit(text)
 
     # ---------------------------------------------------------------- editor
     def user_edited(self, text: str) -> None:
         """The user typed in the editor."""
-        if text == self.text:
+        if text == self.text or text == self._shown:
             return
         self.text = text
         self._dirty = True

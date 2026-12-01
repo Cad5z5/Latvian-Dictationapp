@@ -1,0 +1,30 @@
+# Radioloģijas paka: labojumi / Radiology pack: corrections
+# Applied after recognition, after the user's own table (Rīki → Medicīniskā vārdnīca → Labojumi).
+# Format: wrong => right. Whole words, any case. A * at the end of both sides keeps the word ending,
+# so one line covers all inflected forms ("sveno* => sfeno*": svenoidālie -> sfenoidālie).
+# Found in real dictation tests; add a line whenever the same mistake repeats.
+procesus un cinatus => processus uncinatus
+processus un cinatus => processus uncinatus
+procesus uncinatus => processus uncinatus
+un cinatus => uncinatus
+sveno* => sfeno*
+augšokļ* => augšžokļ*
+augšžokl* => augšžokļ*
+olfakti faktor* => olfaktor*
+olfakt faktor* => olfaktor*
+krista galli => crista galli
+krista gali => crista galli
+crista gali => crista galli
+starp skriemeļu => starpskriemeļu
+starpskriemeļa => starpskriemeļu
+mugurkaulu jostas => mugurkaula jostas
+mugurkaulu kakla => mugurkaula kakla
+mugurkaulu krūšu => mugurkaula krūšu
+retro listēz* => retrolistēz*
+antero listēz* => anterolistēz*
+izvalvēj* => izvelvēj*
+hipertrūzija trofijas => hipertrofijas
+hipertrūzij* => hipertrofij*
+šmorļa => Šmorļa
+ct => CT
+mr => MR

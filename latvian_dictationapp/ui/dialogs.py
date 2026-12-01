@@ -63,8 +63,8 @@ class SettingsDialog(QDialog):
         form.addRow("Mikrofons:", self.mic)
 
         self.punct = QComboBox()
-        self.punct.addItem("Tikai izrunātās pieturzīmes (\"punkts\", \"komats\")", "spoken")
         self.punct.addItem("Automātiskas pieturzīmes + izrunātās", "auto")
+        self.punct.addItem("Tikai izrunātās pieturzīmes (\"punkts\", \"komats\")", "spoken")
         self.punct.setCurrentIndex(max(0, self.punct.findData(settings.punctuation_mode)))
         form.addRow("Pieturzīmes:", self.punct)
 
@@ -298,7 +298,7 @@ class SelfTestDialog(QDialog):
         self.copy_btn.setEnabled(False)
         self.out.clear()
         if self.ctl.recording:
-            self.ctl.stop()
+            self.ctl.stop("system check")
         # free the GPU so the measurement sees only the test engine
         self.ctl.engine_ready = False
         if self.ctl.engine:

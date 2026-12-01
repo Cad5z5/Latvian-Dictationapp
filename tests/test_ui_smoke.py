@@ -109,3 +109,26 @@ def test_import_model_makes_it_findable(tmp_path, monkeypatch):
     dst = ctl.import_model(src)
     assert config.find_model("q8_0") == dst
     ctl.shutdown()
+
+
+def test_live_preview_is_replaced_by_final_text(tmp_path, monkeypatch):
+    monkeypatch.setenv("LVDICT_USER_DIR", str(tmp_path / "user"))
+    monkeypatch.setenv("LVDICT_HOME", str(tmp_path / "install"))
+    from latvian_dictationapp import config
+    from latvian_dictationapp.controller import Controller
+
+    ctl = Controller(config.Settings())
+    shown = []
+    ctl.text_changed.connect(shown.append)
+    ctl.recording = True  # as if the microphone were on
+    ctl._apply_partial(0, 1, "Deguna starpsiena bez")
+    assert shown[-1] == "Deguna starpsiena bez"
+    assert ctl.text == ""                      # not committed yet
+    ctl.user_edited(shown[-1])                 # the editor echoing the preview is not a user edit
+    assert ctl.text == ""
+    ctl._apply_raw(0, 1, "Deguna starpsiena bez būtiskas deviācijas.", True, False)
+    assert ctl.text == shown[-1] == "Deguna starpsiena bez būtiskas deviācijas."
+    ctl._apply_partial(0, 1, "stale preview of an old chunk")
+    assert shown[-1] == "Deguna starpsiena bez būtiskas deviācijas."
+    ctl.recording = False
+    ctl.shutdown()

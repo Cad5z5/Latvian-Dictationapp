@@ -10,7 +10,7 @@ DATA = Path(__file__).resolve().parent.parent / "data"
 @pytest.fixture
 def tp():
     return TextProcessor.from_files(DATA / "voice_commands_lv.json", DATA / "corrections_lv.txt",
-                                    DATA / "vocab" / "radiology_lv.txt")
+                                    DATA / "vocab" / "radiology_lv.txt", punctuation_mode="spoken")
 
 
 def test_spoken_punctuation_and_capitals(tp):
@@ -80,10 +80,10 @@ def test_strip_diacritics():
 
 def test_prompt_budget_and_priority():
     vocab = load_vocabulary(DATA / "vocab" / "radiology_lv.txt")
-    p = build_prompt(vocab, max_chars=600, context="Iepriekšējais teksts ir šeit")
+    p = build_prompt(vocab, max_chars=600, context="Teksts ir šeit")
     assert len(p) <= 640
     assert p.startswith("šķembains lūzums")  # starred first
-    assert p.endswith("teksts ir šeit")
+    assert p.endswith("Teksts ir šeit")
 
 
 def test_packs_merge_personal_first(tmp_path):
@@ -126,3 +126,38 @@ def test_templates_by_voice():
     assert t.endswith("Secinājums: akūtas radioloģiskas patoloģijas pazīmes nekonstatē.")
     t = tp.apply("jauna rindkopa Veidne, bez dinamikas.", t)
     assert t.endswith("\n\nBez būtiskas dinamikas salīdzinājumā ar iepriekšējo izmeklējumu. Radioloģiska aina stabila.")
+
+
+def test_prompt_prefers_terms_related_to_the_report():
+    vocab = load_vocabulary(DATA / "vocab" / "radiology_lv.txt")
+    p = build_prompt(vocab, context="Abpusēji augšžokļa dobumi pneimatizēti. Sfenoidālie dobumi brīvi.")
+    assert p.startswith("sfenoidālie dobumi")
+    assert "augšžokļa dobumi" in p
+
+
+@pytest.fixture
+def auto():
+    return TextProcessor.from_files(DATA / "voice_commands_lv.json",
+                                    [DATA / "corrections_lv.txt", DATA / "vocab" / "radiology_lv.corrections.txt"],
+                                    DATA / "vocab" / "radiology_lv.txt")
+
+
+def test_auto_punctuation_is_default_and_keeps_model_punctuation(auto):
+    t = auto.apply("Encefalomalacija, periventrikulars. Glioze. Hidronefroze nav punkts")
+    assert t == "Encefalomalācija, periventrikulārs. Glioze. Hidronefroze nav."
+
+
+def test_radiology_pack_corrections(auto):
+    raw = ("Abpusēji procesus un cinatus. Svenoidālie dobumi pneimatizēti, svenoetmoidālais recess brīvs. "
+           "Augšokļa dobumi. Olfakti faktorās bedres asimetriskas dēļ krista gali deviācijas. "
+           "Ct mugurkaulu jostas daļai no TH12 līdz S3 līmenim. Neliela šmorļa trūce. "
+           "Starp skriemeļu atveres brīvas. L2 retro listēze 3 mm. Dzelteno saišu hipertrūzija trofijas.")
+    assert auto.apply(raw) == (
+        "Abpusēji processus uncinatus. Sfenoidālie dobumi pneimatizēti, sfenoetmoidālais recess brīvs. "
+        "Augšžokļa dobumi. Olfaktorās bedres asimetriskas dēļ crista galli deviācijas. "
+        "CT mugurkaula jostas daļai no Th12 līdz S3 līmenim. Neliela Šmorļa trūce. "
+        "Starpskriemeļu atveres brīvas. L2 retrolistēze 3 mm. Dzelteno saišu hipertrofijas.")
+
+
+def test_number_ranges_keep_their_hyphen(tp):
+    assert tp.apply("izvelvējums līdz 2,5-3 mm") == "Izvelvējums līdz 2,5-3 mm"

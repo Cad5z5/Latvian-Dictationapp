@@ -50,7 +50,7 @@ class MainWindow(QMainWindow):
         self.rec_btn = QPushButton()
         self.rec_btn.setMinimumHeight(44)
         self.rec_btn.setCheckable(True)
-        self.rec_btn.clicked.connect(lambda: self.ctl.toggle(external=False))
+        self.rec_btn.clicked.connect(lambda: self.ctl.toggle(external=False, source="button"))
         self.copy_btn = QPushButton("Kopēt")
         self.copy_btn.setToolTip("Kopēt visu tekstu (vai iezīmēto) starpliktuvē  (Ctrl+Shift+C)")
         self.copy_btn.clicked.connect(self.copy_text)
@@ -110,14 +110,14 @@ class MainWindow(QMainWindow):
         self._act(m, "Par programmu", self.about)
         self._act(self, "", self.copy_text, "Ctrl+Shift+C")
         self._act(self, "", self.insert_text, "Ctrl+Return")
-        self._act(self, "", lambda: self.ctl.toggle(False), "F9")
+        self._act(self, "", lambda: self.ctl.toggle(False, source="F9"), "F9")
 
         # ---------------------------------------------------------- tray
         self.tray = None
         if QSystemTrayIcon.isSystemTrayAvailable():
             self.tray = QSystemTrayIcon(mic_icon(), self)
             menu = QMenu()
-            self.tray_rec = menu.addAction("Ierakstīt", lambda: self.ctl.toggle(external=False))
+            self.tray_rec = menu.addAction("Ierakstīt", lambda: self.ctl.toggle(external=False, source="tray"))
             menu.addAction("Rādīt logu", self.show_normal)
             menu.addSeparator()
             menu.addAction("Iziet", self.quit)
@@ -267,7 +267,7 @@ class MainWindow(QMainWindow):
 
     def new_dictation(self) -> None:
         if self.ctl.recording:
-            self.ctl.stop()
+            self.ctl.stop("new dictation")
         self.ctl.clear()
         self.editor.setFocus()
 
@@ -275,20 +275,20 @@ class MainWindow(QMainWindow):
     def _on_hotkey(self) -> None:
         external = not self.isActiveWindow()
         if self.ctl.recording:
-            self.ctl.stop()
+            self.ctl.stop("hotkey")
         else:
-            self.ctl.start(external=external)
+            self.ctl.start(external=external, source="hotkey")
             if external and self.tray:
                 self.tray.showMessage(APP_NAME, "Ieraksta… (Ctrl+Alt+Space – apturēt)",
                                       QSystemTrayIcon.Information, 1500)
 
     def _on_ptt_down(self) -> None:
         if not self.ctl.recording:
-            self.ctl.start(external=not self.isActiveWindow())
+            self.ctl.start(external=not self.isActiveWindow(), source="push-to-talk")
 
     def _on_ptt_up(self) -> None:
         if self.ctl.recording:
-            self.ctl.stop()
+            self.ctl.stop("push-to-talk")
 
     def toggle_from_cli(self) -> None:
         self._on_hotkey()
@@ -318,11 +318,13 @@ class MainWindow(QMainWindow):
             self.ctl.segmenter.silence_frames = max(1, self.s.silence_ms // 30)
             if restart:
                 if self.ctl.recording:
-                    self.ctl.stop()
+                    self.ctl.stop("settings changed")
                 self.ctl.start_engine()
 
     def run_selftest(self) -> None:
         SelfTestDialog(self.ctl, self).exec()
+        if not self.ctl.engine_ready and not (self.ctl.engine and self.ctl.engine.running):
+            self.ctl.start_engine()  # the check stopped the app's engine to measure on its own
 
     def show_history(self) -> None:
         HistoryDialog(self.ctl.journal.history(), self).exec()

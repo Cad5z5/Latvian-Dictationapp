@@ -95,7 +95,8 @@ def vocab_packs() -> dict[str, Path]:
     for base in (data_dir() / "vocab", user_dir() / "vocab"):
         if base.is_dir():
             for f in sorted(base.glob("*.txt")):
-                packs[f.stem] = f
+                if not f.stem.endswith(".corrections"):
+                    packs[f.stem] = f
     return packs
 
 
@@ -124,7 +125,7 @@ class Settings:
     use_gpu: bool = True
     threads: int = 0  # 0 = automatic (see auto_threads)
     input_device: str = ""         # sounddevice name, "" = default
-    punctuation_mode: str = "spoken"  # spoken | auto
+    punctuation_mode: str = "auto"  # auto (model + spoken) | spoken (only spoken)
     voice_commands: bool = True
     numbers_to_digits: bool = True  # "trīs komats pieci centimetri" -> "3,5 cm"
     hotkey: str = "<ctrl>+<alt>+<space>"
@@ -133,12 +134,14 @@ class Settings:
     restore_clipboard: bool = True
     capitalize_start: bool = True
     keep_audio_until_done: bool = True  # keep chunk audio on disk for crash recovery
-    silence_ms: int = 700          # pause that ends a chunk
-    max_chunk_s: float = 25.0
+    silence_ms: int = 700          # pause that ends a chunk (300 ms once a chunk is over 5 s)
+    max_chunk_s: float = 20.0
+    live_preview: bool = True      # show words while speaking (GPU only)
     beam_size: int = 5
     vocab_packs: list = field(default_factory=lambda: ["radiology_lv"])
     window_geometry: str = ""
     extra: dict = field(default_factory=dict)
+    settings_version: int = 2
 
     @classmethod
     def load(cls) -> Settings:
@@ -151,6 +154,11 @@ class Settings:
                 for k, v in data.items():
                     if k in names:
                         setattr(s, k, v)
+                if data.get("settings_version", 1) < 2:
+                    # 0.1.0 defaulted to spoken-only punctuation, which left text without any
+                    # punctuation when the doctor did not say "punkts"
+                    s.punctuation_mode = "auto"
+                    s.settings_version = 2
             except (OSError, ValueError):
                 pass
         return s

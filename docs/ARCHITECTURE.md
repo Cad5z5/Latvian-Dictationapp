@@ -31,7 +31,7 @@ flowchart LR
 | Module | Responsibility |
 |---|---|
 | `engine.py` | Starts `whisper-server` on a random localhost port, waits for `/health`, detects whether a GPU backend is active (from the log), falls back to `--no-gpu` if the GPU start fails, restarts the server once if it crashes mid-request, sends chunks to `/inference`. On Windows the server is put in a Job Object (killed with the app); on Linux it gets `PR_SET_PDEATHSIG`. |
-| `audio.py` | `Recorder`: 16 kHz mono capture. `Segmenter`: energy-based voice activity detection with an adaptive noise floor; ends a chunk after a 700 ms pause, splits speech longer than 25 s at the quietest point, keeps 300 ms pre-roll. |
+| `audio.py` | `Recorder`: 16 kHz mono capture. `Segmenter`: energy-based voice activity detection with an adaptive noise floor; ends a chunk after a 700 ms pause (300 ms once the chunk is over 5 s, because people reading continuously rarely pause longer), treats frames far below the recent voice level as pauses (noisy rooms), splits speech longer than 20 s at the quietest point, keeps 300 ms pre-roll. Every second of speech it hands the chunk-so-far to the live preview. |
 | `textproc.py` | Pure-Python text pipeline (no Qt): hallucination filter, user corrections table, diacritic restoration from the vocabulary, numbers, spoken punctuation, edit commands and templates, spacing and capitalization, Whisper prompt construction. |
 | `numbers_lv.py` | Latvian number words and units to report notation ("3,5 cm", "L4-L5"); runs before voice commands so "komats" between numbers is a decimal comma. |
 | `journal.py` | SQLite (WAL) session log: editor text every 2 s, chunk audio before recognition, chunk results. Unfinished sessions are offered for recovery at start; audio is deleted as soon as it is recognized. |
@@ -64,10 +64,16 @@ Whisper is not a streaming model. Cutting at natural pauses gives text a moment 
 every request under Whisper's 30 s window, and makes crash recovery per chunk possible. The previous text tail is
 passed in the prompt so chunks stay consistent.
 
+**D4b. Live preview (GPU only).**
+While a chunk is still being spoken, its audio so far is recognized about once a second and shown in the
+editor; the final recognition of the finished chunk replaces it. Previews are never queued (only the newest is
+kept) and final chunks always go first, so previews cannot delay the real text. On CPU, recognition is barely
+faster than real time, so previews are off there.
+
 **D5. Vocabulary through the prompt plus safe post-processing.**
-Whisper's prompt has room for about 224 tokens, so starred terms go first (about 600 characters). After
-recognition only safe fixes are applied: the user's explicit correction table, and restoring diacritics when a
-word matches a vocabulary word exactly except for diacritics. Fuzzy matching is deliberately not used: Latvian is
+Whisper's prompt has room for about 224 tokens (about 600 characters): terms sharing a word stem with the last part of the report go first, then starred terms, then the rest. After
+recognition only safe fixes are applied: the user's explicit correction table, pack corrections (with `stem*` patterns for inflected forms), and restoring diacritics when a
+word matches a vocabulary word exactly except for diacritics that are not in the ending. Fuzzy matching is deliberately not used: Latvian is
 highly inflected ("lūzums", "lūzuma", "lūzumu"), and fuzzy matching would "correct" valid word forms.
 
 **D6. Spoken punctuation by default.**

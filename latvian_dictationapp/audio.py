@@ -32,12 +32,22 @@ class Segmenter:
     """Energy-based voice activity detection with an adaptive noise floor."""
 
     def __init__(self, silence_ms: int = 700, max_chunk_s: float = 25.0, min_speech_ms: int = 300,
-                 preroll_ms: int = 300, on_chunk: Callable[[Chunk], None] | None = None) -> None:
+                 preroll_ms: int = 300, on_chunk: Callable[[Chunk], None] | None = None,
+                 short_pause_ms: int = 300, short_pause_after_s: float = 5.0,
+                 on_partial: Callable[[int, bytes], None] | None = None, partial_every_s: float = 1.0) -> None:
         self.silence_frames = max(1, silence_ms // 30)
         self.max_frames = int(max_chunk_s * 1000 / 30)
         self.min_speech_frames = max(1, min_speech_ms // 30)
         self.preroll_frames = max(0, preroll_ms // 30)
+        # people reading continuously rarely pause for 700 ms: once a chunk is long,
+        # a short pause is enough to end it
+        self.short_pause_frames = max(1, short_pause_ms // 30)
+        self.short_after_frames = int(short_pause_after_s * 1000 / 30)
         self.on_chunk = on_chunk or (lambda c: None)
+        # called with (seq of the chunk in progress, its audio so far) for live preview
+        self.on_partial = on_partial
+        self.partial_frames = max(1, int(partial_every_s * 1000 / 30))
+        self._seq = 0  # keeps counting across recordings, so chunk numbers stay unique in a session
         self.reset()
 
     def reset(self) -> None:
@@ -48,14 +58,20 @@ class Segmenter:
         self._silence_run = 0
         self._in_speech = False
         self._noise = 0.003
-        self._seq = 0
+        self._speech_level = 0.0
+        self._since_partial = 0
         self.level = 0.0
 
     def _is_speech(self, rms: float) -> bool:
         thr = max(0.008, self._noise * 3.0)
         if rms < thr:  # update noise floor only on quiet frames
             self._noise = 0.95 * self._noise + 0.05 * rms
-        return rms >= thr
+            return False
+        if self._in_speech and rms < 0.15 * self._speech_level:
+            # far quieter than the voice: a pause between words, even if the room is noisy
+            return False
+        self._speech_level = max(rms, 0.97 * self._speech_level + 0.03 * rms) if self._speech_level else rms
+        return True
 
     def feed(self, samples: np.ndarray) -> None:
         """samples: float32 mono in [-1, 1] at 16 kHz."""
@@ -84,10 +100,18 @@ class Segmenter:
                 self._silence_run = 0
             else:
                 self._silence_run += 1
-            if self._silence_run >= self.silence_frames:
-                self._emit(trim=self._silence_run - 3)
+            long_chunk = len(self._frames) >= self.short_after_frames
+            if self._silence_run >= self.silence_frames or \
+                    (long_chunk and self._silence_run >= self.short_pause_frames):
+                self._emit(trim=max(0, self._silence_run - 3))
             elif len(self._frames) >= self.max_frames:
                 self._emit_split()
+            elif self.on_partial is not None:
+                self._since_partial += 1
+                if self._since_partial >= self.partial_frames and speech:
+                    self._since_partial = 0
+                    audio = np.concatenate(self._frames)
+                    self.on_partial(self._seq + 1, (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes())
 
     def _emit(self, trim: int = 0, final: bool = False) -> None:
         frames = self._frames[:len(self._frames) - trim] if trim > 0 else self._frames
@@ -99,6 +123,7 @@ class Segmenter:
         self._frames = []
         self._speech_frames = 0
         self._silence_run = 0
+        self._since_partial = 0
         self._in_speech = False
 
     def _emit_split(self) -> None:

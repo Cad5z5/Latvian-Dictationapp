@@ -53,3 +53,37 @@ def test_flush_emits_speech_in_progress():
     chunks = run(np.concatenate([silence(0.5), tone(1.2)]))
     audio = [c for c in chunks if c.pcm16]
     assert len(audio) == 1 and audio[0].final
+
+
+def test_continuous_reading_splits_at_short_pauses():
+    # 2.5 s phrases with only 350 ms breaths between them, for 30 s: no 700 ms pause at all
+    sig = np.concatenate([np.concatenate([tone(2.5), silence(0.35)]) for _ in range(11)])
+    chunks = [c for c in run(sig) if c.pcm16]
+    assert len(chunks) >= 3
+    assert max(c.seconds for c in chunks) < 9
+
+
+def test_pause_found_in_noisy_room():
+    # background noise loud enough to count as "speech" for the absolute threshold
+    noise = silence(30, amp=0.02)
+    sig = noise.copy()
+    for start in np.arange(0.5, 29, 3.0):
+        a = int(start * SAMPLE_RATE)
+        sig[a:a + int(2.5 * SAMPLE_RATE)] += tone(2.5, amp=0.3)[: len(sig[a:a + int(2.5 * SAMPLE_RATE)])]
+    chunks = [c for c in run(sig) if c.pcm16]
+    assert max(c.seconds for c in chunks) < 12
+
+
+def test_partials_while_speaking_and_unique_seq_across_recordings():
+    parts, chunks = [], []
+    seg = Segmenter(on_chunk=chunks.append, on_partial=lambda seq, pcm: parts.append((seq, len(pcm))))
+    for _ in range(2):  # two recordings
+        seg.reset()
+        sig = np.concatenate([silence(0.3), tone(3.0), silence(1.0)])
+        for i in range(0, len(sig), 960):
+            seg.feed(sig[i:i + 960])
+        seg.flush()
+    assert len(parts) >= 4
+    assert parts[1][1] > parts[0][1]  # growing audio of the same chunk
+    seqs = [c.seq for c in chunks]
+    assert len(seqs) == len(set(seqs))
