@@ -12,9 +12,13 @@ from __future__ import annotations
 import getpass
 import logging
 import logging.handlers
+import os
 import sys
 
 from latvian_dictationapp import APP_NAME, __version__, config
+
+
+_hang_file = None
 
 
 def _setup_logging() -> None:
@@ -27,6 +31,13 @@ def _setup_logging() -> None:
     root.addHandler(h)
     if sys.stderr:
         root.addHandler(logging.StreamHandler())
+    root.info("%s %s starting, args=%s", APP_NAME, __version__, sys.argv[1:])
+    secs = os.environ.get("LVDICT_HANG_DUMP_S")
+    if secs:  # diagnostics: dump every thread's stack periodically (used by the Windows CI smoke test)
+        import faulthandler
+        global _hang_file
+        _hang_file = open(d / "hang-stacks.txt", "w", encoding="utf-8")  # noqa: SIM115
+        faulthandler.dump_traceback_later(float(secs), repeat=True, file=_hang_file)
 
 
 def main(argv: list[str] | None = None) -> int:

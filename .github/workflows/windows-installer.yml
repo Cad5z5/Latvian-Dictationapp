@@ -62,6 +62,8 @@ jobs:
         # diagnostic only: a failure here is reported but does not stop the downloads being published
         continue-on-error: true
         timeout-minutes: 15
+        env:
+          LVDICT_HANG_DUMP_S: "45"
         shell: pwsh
         run: |
           $setup = Get-ChildItem dist\*-setup.exe | Select-Object -First 1

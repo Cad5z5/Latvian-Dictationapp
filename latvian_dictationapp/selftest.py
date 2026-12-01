@@ -67,9 +67,16 @@ def _load_audio(path: Path | None) -> tuple[bytes, float]:
 
 def system_info() -> list[str]:
     import platform
+    # On Windows, platform.platform()/processor() query WMI (Python 3.12), which can hang for minutes.
+    if sys.platform == "win32":
+        v = sys.getwindowsversion()
+        os_name = f"Windows {v.major}.{v.minor} build {v.build}"
+        cpu = os.environ.get("PROCESSOR_IDENTIFIER", platform.machine())
+    else:
+        os_name, cpu = platform.platform(), platform.processor() or platform.machine()
     lines = [f"app    : {APP_NAME} {__version__}",
-             f"os     : {platform.platform()}",
-             f"cpu    : {platform.processor() or platform.machine()}, {os.cpu_count()} threads"]
+             f"os     : {os_name}",
+             f"cpu    : {cpu}, {os.cpu_count()} threads"]
     try:
         import psutil
         lines.append(f"ram    : {psutil.virtual_memory().total / 2**30:.1f} GiB total")
