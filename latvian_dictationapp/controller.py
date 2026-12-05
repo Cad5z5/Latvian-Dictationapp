@@ -50,7 +50,7 @@ class Controller(QObject):
     level = Signal(float)
     error = Signal(str)
     session_done = Signal(str, bool)        # text added in this session, external (hotkey) session
-    _raw_ready = Signal(int, int, str, bool, bool)  # session, seq, raw, ok, final
+    _raw_ready = Signal(int, int, str, bool, bool, bool)  # session, seq, raw, ok, final, had audio
     _partial_ready = Signal(int, int, str)          # session, seq, raw of the chunk still being spoken
 
     def __init__(self, settings: config.Settings) -> None:
@@ -58,6 +58,9 @@ class Controller(QObject):
         self.settings = settings
         self.engine: WhisperServerEngine | None = None
         self.engine_ready = False
+        self._preview_ok = True    # turned off when this PC is too slow for live preview
+        self._queued_audio = 0     # chunks with audio waiting for the transcriber
+        self._behind_warned = False
         self._engine_thread: threading.Thread | None = None
         self._engine_requests: queue.Queue[bool] = queue.Queue()
         ud = config.user_dir()
@@ -153,11 +156,34 @@ class Controller(QObject):
                                               gpu_threads=config.auto_threads(s.threads, gpu=True),
                                               beam_size=s.beam_size, log_dir=config.user_dir() / "logs")
             device = self.engine.start()
+            self._warm_up()
             self.engine_ready = True
-            self.engine_state.emit(f"Gatavs · {device} · {model.name}", True)
+            slow = "" if self._preview_ok else " · lēns dators: teksts parādīsies pēc katras frāzes"
+            self.engine_state.emit(f"Gatavs · {device} · {model.name}{slow}", True)
         except (EngineError, OSError) as e:
             log.exception("engine start failed")
             self.engine_state.emit(f"Runas dzinējs nestartēja: {e}", False)
+
+    def _warm_up(self) -> None:
+        """One short recognition right after loading: the first request on a GPU is slow (kernels are
+        prepared), and its time shows whether this PC is fast enough to show words while speaking."""
+        assert self.engine is not None
+        import numpy as np
+        t = np.arange(16000 * 3) / 16000
+        pcm = (0.02 * np.sin(2 * np.pi * 200 * t) * 32767).astype("<i2").tobytes()
+        try:
+            for i in (1, 2):
+                t0 = time.monotonic()
+                self.engine.transcribe(pcm, "", beam_size=1, fallback=False, timeout=120, restart_on_timeout=False)
+                took = time.monotonic() - t0
+                log.info("warm-up %d: %.2f s", i, took)
+        except EngineError:
+            log.warning("warm-up failed", exc_info=True)
+            took = 99.0
+        # a preview costs one full pass; if that is over 1.5 s here, previews would delay the real text
+        self._preview_ok = took < 1.5 and self.engine.device.startswith("GPU")
+        if not self._preview_ok:
+            log.warning("engine is slow (%.2f s for a short pass): live preview off", took)
 
     def import_model(self, src: Path) -> Path:
         """Copy a model file chosen by the user into the user's models folder."""
@@ -193,6 +219,7 @@ class Controller(QObject):
         if self.recording:
             return
         log.info("recording start (%s), device=%r", source or "app", self.settings.input_device or "default")
+        self._behind_warned = False
         self.external = external
         if external:
             # hotkey dictation into another app: a fresh text, shown below the editor content
@@ -225,8 +252,8 @@ class Controller(QObject):
         self.recording_changed.emit(False)
 
     def _on_partial(self, seq: int, pcm16: bytes) -> None:  # recorder thread
-        if not self.engine_ready or not (self.engine and self.engine.device.startswith("GPU")):
-            return  # on CPU a preview would slow down the real recognition
+        if not self._preview_ok or not self.engine_ready or not (self.engine and self.engine.device.startswith("GPU")):
+            return  # on CPU or a slow GPU a preview would delay the real recognition
         with self._partial_lock:
             self._partial = _Job(self.session_id or 0, seq, pcm16)
 
@@ -244,43 +271,82 @@ class Controller(QObject):
                 log.exception("could not save chunk audio")
         self._pending += 1 if chunk.pcm16 else 0
         self.busy_changed.emit(self._pending)
+        if chunk.pcm16:
+            with self._partial_lock:
+                self._queued_audio += 1
         self._jobs.put(_Job(sid, chunk.seq, chunk.pcm16, chunk.final))
 
     def _work(self) -> None:  # transcriber thread
+        """Recognises finished chunks in order. Previews of the chunk still being spoken run only
+        when nothing else waits. If chunks pile up (a slow PC), the waiting ones are recognised in
+        fast mode so the text catches up with the speech instead of falling further behind."""
         while True:
             try:
                 job = self._jobs.get(timeout=0.05)
             except queue.Empty:
                 with self._partial_lock:
                     part, self._partial = self._partial, None
-                if part is not None and self.engine_ready and self.engine is not None:
+                if part is not None and self._preview_ok and self.engine_ready and self.engine is not None:
+                    t0 = time.monotonic()
                     try:
-                        raw = self.engine.transcribe(part.pcm16, build_prompt(self.vocab, context=self._session_text))
+                        raw = self.engine.transcribe(part.pcm16, build_prompt(self.vocab, context=self._session_text),
+                                                     beam_size=1, fallback=False, timeout=30,
+                                                     restart_on_timeout=False)
                         self._partial_ready.emit(part.session, part.seq, raw)
                     except EngineError:
                         log.debug("preview failed", exc_info=True)
+                    took = time.monotonic() - t0
+                    if took > 2.5:
+                        self._preview_ok = False
+                        log.warning("preview took %.1f s for %.1f s of audio: live preview off", took,
+                                    len(part.pcm16) / 32000)
                 continue
             if job is None:
                 return
             if not job.pcm16:
-                self._raw_ready.emit(job.session, job.seq, "", True, job.final)
+                self._raw_ready.emit(job.session, job.seq, "", True, job.final, False)
                 continue
             while not self.engine_ready:
                 time.sleep(0.2)  # recorded before the model finished loading
+            seconds = len(job.pcm16) / 32000
+            with self._partial_lock:
+                self._queued_audio -= 1
+                waiting = self._queued_audio
+            fast = waiting >= 1  # the next chunk is already here: catch up
             prompt = build_prompt(self.vocab, context=self._session_text)
+            t0 = time.monotonic()
             try:
                 assert self.engine is not None
-                raw = self.engine.transcribe(job.pcm16, prompt)
+                if fast:
+                    raw = self.engine.transcribe(job.pcm16, prompt, beam_size=1, fallback=False)
+                else:
+                    raw = self.engine.transcribe(job.pcm16, prompt)
                 ok = True
-                if implausible(raw, len(job.pcm16) / 32000):
-                    log.info("chunk %d: dropped %r (too many words for %.1f s of audio)",
-                             job.seq, raw, len(job.pcm16) / 32000)
+                if implausible(raw, seconds):
+                    log.info("chunk %d: dropped %r (too many words for %.1f s of audio)", job.seq, raw, seconds)
                     raw = ""
             except (EngineError, AssertionError) as e:
                 log.exception("transcription failed")
                 self.error.emit(f"Atpazīšanas kļūda: {e}")
                 raw, ok = "", False
-            self._raw_ready.emit(job.session, job.seq, raw, ok, job.final)
+            took = time.monotonic() - t0
+            log.info("chunk %d recognised: %.1f s audio in %.1f s%s, %d waiting, %d chars", job.seq, seconds, took,
+                     " (fast mode)" if fast else "", waiting, len(raw))
+            if took > max(5.0, seconds) or waiting >= 2:
+                self._too_slow(took, seconds, waiting)
+            self._raw_ready.emit(job.session, job.seq, raw, ok, job.final, True)
+
+    def _too_slow(self, took: float, seconds: float, waiting: int) -> None:
+        if self._preview_ok:
+            self._preview_ok = False
+            log.warning("recognition slower than speech: live preview off")
+        from latvian_dictationapp.engine import gpu_status
+        log.warning("slow: %.1f s for %.1f s of audio, %d chunks waiting; gpu: %s", took, seconds, waiting,
+                    gpu_status() or "-")
+        if not self._behind_warned:
+            self._behind_warned = True
+            self.error.emit("Dators atpazīst runu lēnāk, nekā jūs runājat, tāpēc teksts kavējas. Teksts netiks "
+                            "zaudēts. Ieteikums: aizveriet citas smagas programmas un runājiet ar īsām pauzēm.")
 
     def _apply_partial(self, session: int, seq: int, raw: str) -> None:  # GUI thread
         if not self.recording or seq <= self._done_seq or not raw.strip():
@@ -289,10 +355,11 @@ class Controller(QObject):
         self._shown = self._prefix + preview
         self.text_changed.emit(self._shown)
 
-    def _apply_raw(self, session: int, seq: int, raw: str, ok: bool, final: bool) -> None:  # GUI thread
+    def _apply_raw(self, session: int, seq: int, raw: str, ok: bool, final: bool,
+                   had_audio: bool | None = None) -> None:  # GUI thread
         if raw is not None and seq < 90000:
             self._done_seq = max(self._done_seq, seq)
-        if raw or not final:
+        if had_audio if had_audio is not None else (raw or not final):
             self._pending = max(0, self._pending - 1)
             self.busy_changed.emit(self._pending)
         if session and raw is not None:
@@ -392,6 +459,8 @@ class Controller(QObject):
                 continue
             seq = int(Path(path).stem) if Path(path).stem.isdigit() else 90000 + i
             self._pending += 1
+            with self._partial_lock:
+                self._queued_audio += 1
             self._jobs.put(_Job(item.id, seq, pcm))
         self.busy_changed.emit(self._pending)
 

@@ -167,5 +167,5 @@ def test_settings_and_diagnostics_zip(tmp_path, monkeypatch):
 
 def test_gpu_leaves_cpu_for_audio():
     from latvian_dictationapp import config
-    assert config.auto_threads(0, gpu=True) <= max(1, (__import__("os").cpu_count() or 4) // 2)
+    assert 2 <= config.auto_threads(0, gpu=True) <= 4
     assert config.auto_threads(3, gpu=True) == 3

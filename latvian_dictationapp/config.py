@@ -113,14 +113,13 @@ def pack_title(path: Path) -> str:
 def auto_threads(requested: int = 0, gpu: bool = False) -> int:
     """CPU threads for the engine. 0 = automatic.
 
-    On the GPU the processor does little of the work, so half the threads (at most 4) are enough
-    and the rest stay free for the microphone and the app. On the CPU: all threads on small CPUs,
+    On the GPU the processor does little of the work: all threads but one, 2 to 4. On the CPU: all threads on small CPUs,
     otherwise leave two for the app and the system; whisper.cpp gains little beyond 8."""
     if requested > 0:
         return requested
     n = os.cpu_count() or 4
     if gpu:
-        return max(1, min(n // 2, 4))
+        return max(2, min(n - 1, 4))
     return n if n <= 4 else min(n - 2, 8)
 
 

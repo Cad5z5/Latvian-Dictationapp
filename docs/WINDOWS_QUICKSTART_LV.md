@@ -106,6 +106,7 @@ Kā izslēgt (ja izlēmāt par B):
 | Apakšā sarkans teksts vai "Runas dzinējs nestartēja" | Ekrānuzņēmums un nosūtiet programmas nodevējam. |
 | Runājot nekas nenotiek | Pārbaudiet mikrofonu: **Rīki → Iestatījumi → Mikrofons**, izvēlieties savu, **Saglabāt**. |
 | Teksts sajaukts, vārdi pārgriezti ("devi*"), daudz "?" | **Palīdzība → Saglabāt diagnostiku**, nosūtiet failu no darbvirsmas programmas nodevējam. Pagaidām: **Rīki → Iestatījumi**, noņemiet ķeksi *Garās frāzēs izvadīt tekstu arī pie īsām pauzēm*, **Saglabāt**. |
+| Teksts parādās tikai pirmajiem vārdiem, tad "Apstrādā…" un nekas | Aizveriet citas smagas programmas (DICOM skatītājus), pagaidiet. Pēc tam **Palīdzība → Saglabāt diagnostiku** un nosūtiet failu no darbvirsmas programmas nodevējam. |
 | Teksts parādās ļoti lēni | Visticamāk, datoram nav NVIDIA kartes (apakšā "CPU"). Runājiet īsākās frāzēs ar pauzēm. |
 
 ---
