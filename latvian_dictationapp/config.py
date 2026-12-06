@@ -141,7 +141,9 @@ class Settings:
     silence_ms: int = 700          # pause that ends a chunk (300 ms once a chunk is over 5 s)
     max_chunk_s: float = 20.0
     live_preview: bool = True      # show words while speaking (GPU only)
-    noise_filter: str = "gentle"   # off | gentle | strong: high-pass + light noise reduction (audio.NoiseFilter)
+    auto_gain: bool = True         # raise a quiet microphone before pause detection
+    normalize_chunks: bool = True  # bring each phrase to the same loudness for the speech engine
+    noise_filter: str = "off"      # off | gentle | strong: high-pass + light noise reduction (audio.NoiseFilter)
     short_pauses: bool = True      # also end a chunk at a short pause once it is over 5 s long
     save_last_recording: bool = True  # keep the last recording in memory for "Saglabāt diagnostiku"
     beam_size: int = 5

@@ -36,7 +36,8 @@ Ierakstot apakšējā joslā labajā pusē redzams arī īss vērtējums, piem.,
 
 **Trokšņu slāpēšana** (*Rīki → Iestatījumi*) noņem dūkoņu un pastāvīgu fona troksni (ventilators,
 kondicionieris, dators). Runu tā nemaina. Iespējas: *Izslēgta*, *Viegla (ieteicama)*, *Stipra (trokšņainā
-telpā)*. Ja pēc ieslēgšanas atpazīšana kļūst sliktāka, izvēlieties *Izslēgta*.
+telpā)*. Pēc noklusējuma tā ir izslēgta: ieslēdziet to tikai tad, ja telpā ir pastāvīgs fona troksnis.
+Ja pēc ieslēgšanas atpazīšana kļūst sliktāka, izvēlieties *Izslēgta*.
 
 ## Diktēšana teksta vidū un vārda aizstāšana
 

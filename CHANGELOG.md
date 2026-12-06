@@ -3,6 +3,16 @@
 All notable changes are listed here. Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.2] - 2026-12-06
+
+### Added
+- Automatic gain for quiet microphones, before pause detection (x1 to x16, slow, never raises silence,
+  instantly lowered before clipping), and each phrase is brought to the same loudness for the speech engine.
+  Measured on a real quiet USB headset recording, also at half and a quarter of its level: word error rate
+  went from 1-5% / 9-11% / 60% to 0% at all three levels. Settings: *Automātiski pastiprināt klusu mikrofonu*.
+  Tested and left out: an 80 Hz high-pass (no gain on a noise-gated headset) and spectral noise suppression
+  (slightly worse on that headset).
+
 ## [0.1.1] - 2026-12-06
 
 ### Added (usability)
@@ -19,7 +29,9 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Settings: recent dictation count and automatic deletion (default 7 days), display switches, and a
   *Mani vārdi un labojumi…* button.
 
-- Noise filter for the microphone (*Iestatījumi → Trokšņu slāpēšana*: off / gentle (default) / strong):
+- Noise filter for the microphone (*Iestatījumi → Trokšņu slāpēšana*: off (default) / gentle / strong),
+  for rooms with steady noise. Off by default: on a real recording from a noise-gated USB headset it gave no
+  gain (WER 4.0 % vs 1.3 % without a prompt). It runs after the automatic gain:
   removes hum and rumble below ~80 Hz and turns down steady background noise by at most 9 dB (14 dB strong),
   keeping quiet "s/š/f" word endings. About 0.1 s of processor time per minute of audio. Diagnostics still
   save the unfiltered sound. `--evaluate … --noise-filter gentle` compares accuracy with and without it.

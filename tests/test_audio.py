@@ -183,9 +183,7 @@ def test_quiet_gated_microphone_keeps_all_speech():
     assert sum(c.seconds for c in audio) > 0.9 * speech, [round(c.seconds, 1) for c in audio]
 
 
-def test_quiet_gated_microphone_keeps_all_speech_with_noise_filter():
-    """Same quiet gated headset, through the gentle noise filter first: soft speech must not be lost."""
-    from latvian_dictationapp.audio import NoiseFilter
+def _quiet_headset(scale):
     rng = np.random.default_rng(1)
     z = lambda s: np.zeros(int(SAMPLE_RATE * s), np.float32)  # noqa: E731
     parts = [z(1)]
@@ -194,9 +192,55 @@ def test_quiet_gated_microphone_keeps_all_speech_with_noise_filter():
                   z(0.03 if i % 3 else 0.09)]
         if i % 25 == 24:
             parts.append(z(0.6))
-    sig = np.concatenate([*parts, z(1)])
-    f = NoiseFilter("gentle")
-    filtered = np.concatenate([f.process(sig[i:i + 960]) for i in range(0, len(sig), 960)] + [f.flush()])
-    audio = [c for c in run(filtered, max_chunk_s=20) if c.pcm16]
+    sig = np.concatenate([*parts, z(1)]) * scale
+    return (np.round(sig * 32767) / 32767).astype(np.float32)  # as the 16-bit sound card delivers it
+
+
+def test_auto_gain_keeps_speech_at_a_quarter_of_the_level():
+    from latvian_dictationapp.audio import AutoGain
+    sig = _quiet_headset(0.25)
     speech = len(sig) / SAMPLE_RATE - 2 - 5 * 0.6
-    assert sum(c.seconds for c in audio) > 0.9 * speech, [round(c.seconds, 1) for c in audio]
+    agc = AutoGain()
+    chunks = []
+    seg = Segmenter(on_chunk=chunks.append, max_chunk_s=20)
+    for i in range(0, len(sig), 960):
+        seg.feed(agc.process(sig[i:i + 960]))
+    seg.flush()
+    assert sum(c.seconds for c in chunks if c.pcm16) > 0.9 * speech
+    assert 4 < agc.gain <= 16
+
+
+def test_auto_gain_leaves_silence_and_loud_speech_alone():
+    from latvian_dictationapp.audio import AutoGain
+    agc = AutoGain()
+    for _ in range(200):
+        agc.process(silence(0.06, amp=0.0005))      # quiet room: no pumping up of noise
+    assert agc.gain == 1.0
+    loud = tone(0.06, amp=0.9)
+    assert np.max(np.abs(agc.process(loud))) <= 0.95 + 1e-6
+
+
+def test_normalize_pcm16():
+    from latvian_dictationapp.audio import normalize_pcm16
+    quiet = (tone(1.0, amp=0.01) * 32767).astype("<i2").tobytes()
+    out = np.frombuffer(normalize_pcm16(quiet), "<i2").astype(np.float32) / 32768
+    assert 0.08 < float(np.sqrt(np.mean(out * out))) < 0.12
+    assert normalize_pcm16(b"\0\0" * 100) == b"\0\0" * 100
+
+
+def test_quiet_gated_microphone_with_auto_gain_and_noise_filter():
+    """The doctor's quiet gated headset through the full chain (gain, then the gentle noise filter):
+    soft speech must not be lost."""
+    from latvian_dictationapp.audio import AutoGain, NoiseFilter
+    for scale in (1.0, 0.25):
+        sig = _quiet_headset(scale)
+        speech = len(sig) / SAMPLE_RATE - 2 - 5 * 0.6
+        agc, f, chunks = AutoGain(), NoiseFilter("gentle"), []
+        seg = Segmenter(on_chunk=chunks.append, max_chunk_s=20)
+        for i in range(0, len(sig), 960):
+            out = f.process(agc.process(sig[i:i + 960]))
+            if len(out):
+                seg.feed(out)
+        seg.feed(f.flush())
+        seg.flush()
+        assert sum(c.seconds for c in chunks if c.pcm16) > 0.9 * speech, scale

@@ -20,7 +20,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from latvian_dictationapp import APP_NAME, __version__, confidence, config
-from latvian_dictationapp.audio import Chunk, Recorder, Segmenter
+from latvian_dictationapp.audio import Chunk, Recorder, Segmenter, normalize_pcm16
 from latvian_dictationapp.engine import EngineError, WhisperServerEngine
 from latvian_dictationapp.journal import Journal, Unfinished
 from latvian_dictationapp.textproc import TextProcessor, build_prompt, load_vocabularies
@@ -127,7 +127,8 @@ class Controller(QObject):
         self._done_seq = 0                  # highest chunk whose final text is in the editor
         self._shown = ""                    # editor text including the live preview
         self.recorder = Recorder(self.segmenter, settings.input_device or None,
-                                 keep_last=settings.save_last_recording, noise_filter=settings.noise_filter)
+                                 keep_last=settings.save_last_recording, auto_gain=settings.auto_gain,
+                                 noise_filter=settings.noise_filter)
         self._chunk_log: list[str] = []     # chunk lengths and raw text of the last recording
         self._jobs: queue.Queue[_Job | None] = queue.Queue()
         self._worker = threading.Thread(target=self._work, daemon=True, name="transcriber")
@@ -303,6 +304,8 @@ class Controller(QObject):
     def _on_partial(self, seq: int, pcm16: bytes) -> None:  # recorder thread
         if not self._preview_ok or not self.engine_ready or not (self.engine and self.engine.device.startswith("GPU")):
             return  # on CPU or a slow GPU a preview would delay the real recognition
+        if self.settings.normalize_chunks:
+            pcm16 = normalize_pcm16(pcm16)
         with self._partial_lock:
             self._partial = _Job(self.session_id or 0, seq, pcm16)
 
@@ -313,6 +316,8 @@ class Controller(QObject):
             self._chunk_log.append(f"chunk {chunk.seq}: {chunk.seconds:.1f} s")
         with self._partial_lock:
             self._partial = None
+        if chunk.pcm16 and self.settings.normalize_chunks:
+            chunk.pcm16 = normalize_pcm16(chunk.pcm16)
         if chunk.pcm16:
             try:
                 self.journal.add_chunk(sid, chunk.seq, chunk.pcm16)
@@ -465,6 +470,11 @@ class Controller(QObject):
         self.segmenter.short_after_frames = int((5.0 if s.short_pauses else 1e9) * 1000 / 30)
         self.recorder.keep_last = s.save_last_recording
         self.recorder.noise_filter = s.noise_filter
+        from latvian_dictationapp.audio import AutoGain
+        if s.auto_gain and self.recorder.agc is None:
+            self.recorder.agc = AutoGain()
+        elif not s.auto_gain:
+            self.recorder.agc = None
 
     def save_diagnostics(self, dest: Path) -> Path:
         """A zip with the log files, the last recording and its chunk list, for sending to a helper."""
@@ -482,8 +492,10 @@ class Controller(QObject):
                 wav.unlink(missing_ok=True)
             info = [f"{APP_NAME} {__version__}", f"microphone: {self.recorder.info}",
                     f"lost audio blocks: {self.recorder.overflows}",
+                    f"auto gain: x{self.recorder.agc.gain:.1f}" if self.recorder.agc else "auto gain: off",
                     f"engine: {self.engine.device if self.engine else '-'}",
                     (f"settings: live_preview={self.settings.live_preview} short_pauses={self.settings.short_pauses} "
+                     f"auto_gain={self.settings.auto_gain} normalize={self.settings.normalize_chunks} "
                      f"threads={self.settings.threads} beam={self.settings.beam_size} model={self.settings.model}"),
                     "", *self._chunk_log]
             z.writestr("last-recording.txt", "\n".join(info))

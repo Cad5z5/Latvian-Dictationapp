@@ -143,13 +143,17 @@ class SettingsDialog(QDialog):
         self.preview = QCheckBox("Rādīt vārdus jau runāšanas laikā (tikai ar GPU)")
         self.preview.setChecked(settings.live_preview)
         form.addRow("", self.preview)
+        self.agc = QCheckBox("Automātiski pastiprināt klusu mikrofonu")
+        self.agc.setChecked(settings.auto_gain)
+        form.addRow("", self.agc)
         self.short = QCheckBox("Garās frāzēs izvadīt tekstu arī pie īsām pauzēm")
         self.short.setToolTip("Ja vārdi tiek pārgriezti uz pusēm, izslēdziet: teksts tiks izvadīts tikai pie "
                               "garākām pauzēm vai ik pēc 20 s.")
         self.short.setChecked(settings.short_pauses)
         form.addRow("", self.short)
         self.noise = QComboBox()
-        for key, label in (("off", "Izslēgta"), ("gentle", "Viegla (ieteicama)"), ("strong", "Stipra (trokšņainā telpā)")):
+        for key, label in (("off", "Izslēgta (ieteicams)"), ("gentle", "Viegla (pastāvīgs fona troksnis)"),
+                           ("strong", "Stipra (trokšņainā telpā)")):
             self.noise.addItem(label, key)
         self.noise.setCurrentIndex(max(0, self.noise.findData(settings.noise_filter)))
         self.noise.setToolTip("Noņem dūkoņu un pastāvīgu fona troksni (ventilators, kondicionieris). "
@@ -199,6 +203,7 @@ class SettingsDialog(QDialog):
         s.recent_max_days = self.recent_days.currentData()
         s.live_preview = self.preview.isChecked()
         s.short_pauses = self.short.isChecked()
+        s.auto_gain = self.agc.isChecked()
         s.save_last_recording = self.keep.isChecked()
         s.noise_filter = self.noise.currentData()
         s.save()
