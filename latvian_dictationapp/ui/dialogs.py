@@ -110,6 +110,9 @@ class SettingsDialog(QDialog):
         self.preview = QCheckBox("Rādīt vārdus jau runāšanas laikā (tikai ar GPU)")
         self.preview.setChecked(settings.live_preview)
         form.addRow("", self.preview)
+        self.agc = QCheckBox("Automātiski pastiprināt klusu mikrofonu")
+        self.agc.setChecked(settings.auto_gain)
+        form.addRow("", self.agc)
         self.short = QCheckBox("Garās frāzēs izvadīt tekstu arī pie īsām pauzēm")
         self.short.setToolTip("Ja vārdi tiek pārgriezti uz pusēm, izslēdziet: teksts tiks izvadīts tikai pie "
                               "garākām pauzēm vai ik pēc 20 s.")
@@ -146,6 +149,7 @@ class SettingsDialog(QDialog):
         s.silence_ms = self.silence.value()
         s.live_preview = self.preview.isChecked()
         s.short_pauses = self.short.isChecked()
+        s.auto_gain = self.agc.isChecked()
         s.save_last_recording = self.keep.isChecked()
         s.save()
         return old != (s.model, s.use_gpu, s.threads), rules_old != (s.punctuation_mode, s.voice_commands,

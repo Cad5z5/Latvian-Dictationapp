@@ -40,7 +40,7 @@ If Claude sent you a Microsoft Store link: open the link, click **Get** (or **In
 2. Go to **https://github.com/Cad5z5/Latvian-Dictationapp/releases/tag/test-build**
    If GitHub asks you to sign in, sign in with your GitHub account.
 3. At the bottom of the page, under **Assets**, click these two files one after the other:
-   - `Latvian-Dictationapp-0.1.1-setup.exe` (about 0.8 GB)
+   - `Latvian-Dictationapp-0.1.2-setup.exe` (about 0.8 GB)
    - `ggml-model-q8_0.bin` (about 1.7 GB)
 4. Wait until both downloads have finished (the browser shows them in the top right corner).
    - If Edge says *"…isn't commonly downloaded"*, click the **…** next to it, then **Keep**,
@@ -50,7 +50,7 @@ If Claude sent you a Microsoft Store link: open the link, click **Get** (or **In
 ## Part 3. Install
 
 1. Press **Windows key + E** to open File Explorer, and click **Downloads** on the left.
-2. **Double-click** `Latvian-Dictationapp-0.1.1-setup.exe`.
+2. **Double-click** `Latvian-Dictationapp-0.1.2-setup.exe`.
 3. Windows may show a blue window **"Windows protected your PC"**. This appears because the program is new.
    Click **More info**, then click **Run anyway**.
 4. Windows asks "Do you want to allow this app to make changes?". Click **Yes**.

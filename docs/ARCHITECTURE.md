@@ -70,6 +70,15 @@ editor; the final recognition of the finished chunk replaces it. Previews are ne
 kept) and final chunks always go first, so previews cannot delay the real text. On CPU, recognition is barely
 faster than real time, so previews are off there.
 
+**D4d. Quiet microphones: gain before pause detection.**
+A real USB headset delivered speech at rms ~0.02 with a noise gate (exact zeros between sounds). Pause detection
+needs a usable level, so `audio.AutoGain` raises the signal before the Segmenter: the gain follows the
+90th-percentile level of the last 3 s towards rms 0.05, x1..x16, rises slowly only while there is sound,
+drops at once before clipping. Each finished chunk is then normalised to rms 0.1 (-20 dBFS, peak 0.95) for the
+engine. The raw microphone sound is kept for diagnostics. Measured on that recording (75 words): WER 0% at full,
+half and quarter level with gain, versus 1-5%, 9-11% and 60% without. A high-pass filter and spectral noise
+suppression were measured too and are not on by default.
+
 **D4c. Never fall behind the speech.**
 Each request costs one full 30 s encoder pass, however short the audio, so a slow GPU (GTX 1660 Ti) can fall
 behind. Previews therefore use one fast pass (beam 1, no temperature retries) and are switched off when a short

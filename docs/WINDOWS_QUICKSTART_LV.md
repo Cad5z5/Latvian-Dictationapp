@@ -16,7 +16,7 @@
 - Ieteicama **NVIDIA** videokarte (piem., GTX 1660 vai jaunāka). Bez tās programma strādā uz procesora:
   teksts parādās tikai pēc katras frāzes, un vecākā datorā tas var būt lēnāk par runu.
 - Divi faili, ko jums iedos programmas nodevējs (zibatmiņā vai saitē):
-  - `Latvian-Dictationapp-0.1.1-setup.exe` (programma, ~0,4 GB)
+  - `Latvian-Dictationapp-0.1.2-setup.exe` (programma, ~0,4 GB)
   - `ggml-model-q8_0.bin` (runas modelis, ~1,7 GB)
 
 ## 1. solis. Pārbaudiet "Viedo lietotņu kontroli" (Smart App Control)
@@ -59,7 +59,7 @@ Kā izslēgt (ja izlēmāt par B):
 
 ## 4. solis. Uzstādiet
 
-1. **Divreiz noklikšķiniet** uz `Latvian-Dictationapp-0.1.1-setup.exe`.
+1. **Divreiz noklikšķiniet** uz `Latvian-Dictationapp-0.1.2-setup.exe`.
 2. Ja parādās zils logs **"Windows aizsargāja jūsu datoru"** (*Windows protected your PC*):
    noklikšķiniet **Papildinformācija** (*More info*), tad **Tik un tā palaist** (*Run anyway*).
    Tas parādās, jo programma ir jauna un vēl nav parakstīta.
