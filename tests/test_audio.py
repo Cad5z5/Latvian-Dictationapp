@@ -166,3 +166,37 @@ def test_noise_filter_is_cheap():
     for i in range(0, len(x), 960):
         f.process(x[i:i + 960])
     assert time.perf_counter() - t0 < 2.0   # 60 s of audio; about 0.1 s on a desktop CPU
+def test_quiet_gated_microphone_keeps_all_speech():
+    # the doctor's USB headset: speech rms ~0.02, soft sounds ~0.009, and a noise gate that outputs
+    # exact zeros between sounds. The noise floor used to climb above the voice and drop 70% of it.
+    rng = np.random.default_rng(1)
+    z = lambda s: np.zeros(int(SAMPLE_RATE * s), np.float32)  # noqa: E731
+    parts = [z(1)]
+    for i in range(150):
+        parts += [tone(0.15, 0.027 * rng.uniform(0.7, 1.3)), tone(0.12, 0.013 * rng.uniform(0.6, 1.2), 3000),
+                  z(0.03 if i % 3 else 0.09)]
+        if i % 25 == 24:
+            parts.append(z(0.6))
+    sig = np.concatenate([*parts, z(1)])
+    audio = [c for c in run(sig, max_chunk_s=20) if c.pcm16]
+    speech = len(sig) / SAMPLE_RATE - 2 - 5 * 0.6
+    assert sum(c.seconds for c in audio) > 0.9 * speech, [round(c.seconds, 1) for c in audio]
+
+
+def test_quiet_gated_microphone_keeps_all_speech_with_noise_filter():
+    """Same quiet gated headset, through the gentle noise filter first: soft speech must not be lost."""
+    from latvian_dictationapp.audio import NoiseFilter
+    rng = np.random.default_rng(1)
+    z = lambda s: np.zeros(int(SAMPLE_RATE * s), np.float32)  # noqa: E731
+    parts = [z(1)]
+    for i in range(150):
+        parts += [tone(0.15, 0.027 * rng.uniform(0.7, 1.3)), tone(0.12, 0.013 * rng.uniform(0.6, 1.2), 3000),
+                  z(0.03 if i % 3 else 0.09)]
+        if i % 25 == 24:
+            parts.append(z(0.6))
+    sig = np.concatenate([*parts, z(1)])
+    f = NoiseFilter("gentle")
+    filtered = np.concatenate([f.process(sig[i:i + 960]) for i in range(0, len(sig), 960)] + [f.flush()])
+    audio = [c for c in run(filtered, max_chunk_s=20) if c.pcm16]
+    speech = len(sig) / SAMPLE_RATE - 2 - 5 * 0.6
+    assert sum(c.seconds for c in audio) > 0.9 * speech, [round(c.seconds, 1) for c in audio]

@@ -74,9 +74,16 @@ class Segmenter:
         return rms, peak, self._in_speech, self._noise
 
     def _is_speech(self, rms: float) -> bool:
-        thr = max(0.008, self._noise * 3.0)
-        if rms < thr:  # update noise floor only on quiet frames
-            self._noise = 0.95 * self._noise + 0.05 * rms
+        # Threshold: 3x the background noise, but never above 0.4x the speaking voice. On a quiet
+        # microphone (USB headset with a noise gate, speech rms ~0.02) soft speech frames used to raise
+        # the noise floor until the threshold was above the voice itself and 70% of the speech was lost.
+        thr = max(0.004, self._noise * 3.0)
+        if self._speech_level:
+            thr = max(0.004, min(thr, 0.4 * self._speech_level))
+        if rms < thr:
+            # the noise floor follows quiet frames down quickly, but rises only slowly
+            k = 0.05 if rms < self._noise else 0.002
+            self._noise = (1 - k) * self._noise + k * rms
             return False
         if self._in_speech and rms < self.relative_silence * self._speech_level:
             # far quieter than the voice: a pause between words, even if the room is noisy
