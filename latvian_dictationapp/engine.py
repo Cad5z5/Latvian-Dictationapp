@@ -137,6 +137,7 @@ class WhisperServerEngine:
         self.proc: subprocess.Popen | None = None
         self.port = 0
         self.device = "?"          # "GPU (NVIDIA GeForce GTX 1660 Ti)" / "CPU"
+        self.last_seconds = 0.0    # how long the last successful request took
         self.gpu_name = ""
         self._log_tail: deque[str] = deque(maxlen=400)
         self._lock = threading.Lock()
@@ -176,9 +177,9 @@ class WhisperServerEngine:
         kw: dict = dict(stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                         cwd=str(self.server_bin.parent))
         if sys.platform == "win32":
-            # CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS: the microphone and the window must
-            # never wait for the speech engine, or audio is lost on PCs with few cores
-            kw["creationflags"] = 0x08000000 | 0x00004000
+            # CREATE_NO_WINDOW. Normal priority: at below-normal, other busy programs (a DICOM
+            # viewer, Word) starved the engine and recognition fell minutes behind the speech.
+            kw["creationflags"] = 0x08000000
         else:
             kw["preexec_fn"] = _linux_pdeathsig
         self._log_tail.clear()
@@ -211,7 +212,10 @@ class WhisperServerEngine:
         if gpu and not on_gpu:
             raise EngineError("server started but no GPU backend was used")
         self.device = f"GPU ({self.gpu_name})" if on_gpu and self.gpu_name else ("GPU" if on_gpu else "CPU")
-        log.info("engine ready on port %s, device %s", self.port, self.device)
+        log.info("engine ready on port %s, device %s, threads %s", self.port, self.device,
+                 self.gpu_threads if on_gpu else self.threads)
+        if on_gpu:
+            log.info("gpu: %s", gpu_status())
 
     def _pump(self, proc: subprocess.Popen) -> None:
         logf = None
@@ -258,28 +262,57 @@ class WhisperServerEngine:
                 p.kill()
 
     # ---------------------------------------------------------------- inference
-    def transcribe(self, pcm16: bytes, prompt: str = "", timeout: float = 120.0) -> str:
-        return self.transcribe_detailed(pcm16, prompt, timeout).text
+    def transcribe(self, pcm16: bytes, prompt: str = "", timeout: float | None = None, **kw) -> str:
+        return self.transcribe_detailed(pcm16, prompt, timeout, **kw).text
 
-    def transcribe_detailed(self, pcm16: bytes, prompt: str = "", timeout: float = 120.0) -> Transcript:
-        """Text plus per-word probabilities (for confidence highlighting)."""
+    def transcribe_detailed(self, pcm16: bytes, prompt: str = "", timeout: float | None = None, *,
+                            beam_size: int | None = None, fallback: bool = True,
+                            restart_on_timeout: bool = True) -> Transcript:
+        """Recognise 16 kHz mono PCM: text plus per-word probabilities (confidence highlighting).
+        `beam_size=1, fallback=False` is the fast mode (one pass, no retries at higher temperatures).
+        The timeout grows with the audio length. If the engine does not answer in time it is stuck:
+        it is restarted and the audio is tried once more in fast mode."""
+        seconds = len(pcm16) / 32000
+        if timeout is None:
+            timeout = max(45.0, 6.0 * seconds)
+        beam = self.beam_size if beam_size is None else beam_size
         with self._lock:
             for attempt in (1, 2):
                 if not self.running:
                     log.warning("engine not running, restarting")
                     self.start()
+                t0 = time.monotonic()
                 try:
-                    return self._request(pcm16, prompt, timeout)
+                    text = self._request(pcm16, prompt, timeout, beam, fallback)
+                    self.last_seconds = time.monotonic() - t0
+                    return text
+                except TimeoutError as e:
+                    log.warning("engine did not answer in %.0f s (%.1f s of audio, beam %d)", timeout, seconds, beam)
+                    if attempt == 2 or not restart_on_timeout:
+                        raise EngineError(f"engine too slow (no answer in {timeout:.0f} s)") from e
+                    log.warning("restarting the stuck engine; last log:\n%s", self.last_log(8))
+                    self.stop()
+                    beam, fallback = 1, False
                 except (urllib.error.URLError, OSError, ConnectionError) as e:
+                    if isinstance(getattr(e, "reason", None), TimeoutError):
+                        log.warning("engine did not answer in %.0f s", timeout)
+                        if attempt == 2 or not restart_on_timeout:
+                            raise EngineError(f"engine too slow (no answer in {timeout:.0f} s)") from e
+                        self.stop()
+                        beam, fallback = 1, False
+                        continue
                     if attempt == 2 or self.running:
                         raise EngineError(f"transcription failed: {e}") from e
                     log.warning("engine crashed during request; restarting: %s", self.last_log(8))
             raise EngineError("unreachable")
 
-    def _request(self, pcm16: bytes, prompt: str, timeout: float) -> Transcript:
-        # verbose_json = the same text as "json" plus every token with its probability
-        fields = {"language": self.language, "response_format": "verbose_json", "temperature": "0.0",
-                  "temperature_inc": "0.2", "no_timestamps": "true", "beam_size": str(self.beam_size)}
+    def _request(self, pcm16: bytes, prompt: str, timeout: float, beam: int, fallback: bool) -> Transcript:
+        # verbose_json = the same text as "json" plus every token with its probability.
+        # no_language_probabilities: without it the server runs an extra language-detection pass
+        # (a second encoder run) for every request.
+        fields = {"language": self.language, "response_format": "verbose_json", "no_language_probabilities": "true",
+                  "temperature": "0.0", "temperature_inc": "0.2" if fallback else "0.0", "no_timestamps": "true",
+                  "beam_size": str(beam)}
         if prompt:
             fields["prompt"] = prompt
         body, ctype = _multipart(fields, pcm16_to_wav(pcm16))
@@ -300,3 +333,18 @@ def parse_response(data: dict) -> Transcript:
         log.warning("could not read token probabilities", exc_info=True)
         words = []
     return Transcript(str(data.get("text", "")).strip(), words)
+
+
+def gpu_status() -> str:
+    """One line from nvidia-smi (memory used/total, load) for the log, or "" without NVIDIA tools."""
+    import shutil
+    exe = shutil.which("nvidia-smi")
+    if not exe:
+        return ""
+    try:
+        out = subprocess.run([exe, "--query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu",
+                              "--format=csv,noheader"], capture_output=True, text=True, timeout=5, check=False,
+                             creationflags=0x08000000 if sys.platform == "win32" else 0)
+        return out.stdout.strip().splitlines()[0]
+    except (OSError, IndexError, subprocess.SubprocessError):
+        return ""

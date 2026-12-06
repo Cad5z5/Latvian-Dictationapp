@@ -72,6 +72,14 @@ editor; the final recognition of the finished chunk replaces it. Previews are ne
 kept) and final chunks always go first, so previews cannot delay the real text. On CPU, recognition is barely
 faster than real time, so previews are off there.
 
+**D4c. Never fall behind the speech.**
+Each request costs one full 30 s encoder pass, however short the audio, so a slow GPU (GTX 1660 Ti) can fall
+behind. Previews therefore use one fast pass (beam 1, no temperature retries) and are switched off when a short
+pass takes over 1.5 s after loading or a preview takes over 2.5 s. When a finished chunk is recognised while the
+next is already waiting, the waiting ones use the fast pass until the queue is empty. Final chunks time out after
+max(45 s, 6 × audio length); a timeout restarts the engine and retries once in fast mode. Every chunk's audio
+length, recognition time and queue length is logged, plus nvidia-smi memory and load when it is slow.
+
 **D5. Vocabulary through the prompt plus safe post-processing.**
 Whisper's prompt has room for about 224 tokens (about 600 characters): terms sharing a word stem with the last part of the report go first, then starred terms, then the rest. After
 recognition only safe fixes are applied: the user's explicit correction table, pack corrections (with `stem*` patterns for inflected forms), and restoring diacritics when a

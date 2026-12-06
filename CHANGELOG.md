@@ -37,6 +37,18 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Dictated text is applied to the editor as a minimal edit, so the cursor and scroll position stay put.
 
 ### Fixed
+- Windows, GTX 1660 Ti + 4-core PC: after the first words, text stopped appearing and "Apstrādā…" stayed on
+  for minutes. Recognition fell further and further behind the speech: live previews used the full, slow
+  decoding (beam 5 with retries) on every growing phrase, and the engine ran at below-normal priority next to
+  other busy programs. Now:
+  - the engine runs at normal priority again;
+  - previews use one fast pass and are switched off automatically on a PC that is too slow for them
+    (measured right after loading, and again while dictating);
+  - when phrases pile up, the waiting ones are recognised in fast mode so the text catches up;
+  - a request that gets no answer restarts the stuck engine and retries once, instead of waiting forever;
+  - "Apstrādā…" no longer stays on after a last phrase that held no words;
+  - the log records how long each phrase took, how many were waiting, and the GPU memory and load when it
+    is slow (for *Palīdzība → Saglabāt diagnostiku*).
 - Windows, 4-core PC with GPU: dictation came out garbled, with words cut in half ("devi*") and many short
   pieces. Quiet consonants counted as pauses (the voice level was taken from the loudest sound instead of the
   average), so phrases were cut mid-word. The speech engine also used every processor thread at normal

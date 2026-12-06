@@ -38,9 +38,9 @@ def ctl(tmp_path, monkeypatch):
 def _dictate(ctl, sel, raw, words=None):
     ctl.selection_provider = lambda: sel
     ctl.start(source="test")
-    ctl._apply_raw(ctl.session_id, 1, raw, True, False, words)
+    ctl._apply_raw(ctl.session_id, 1, raw, True, False, True, words)
     ctl.stop("test")
-    ctl._apply_raw(ctl.session_id, 2, "", True, True, None)
+    ctl._apply_raw(ctl.session_id, 2, "", True, True, False)
 
 
 def test_insert_in_the_middle(ctl):
@@ -67,7 +67,7 @@ def test_selection_kept_when_nothing_is_said(ctl):
     ctl.selection_provider = lambda: (5, 11)
     ctl.start(source="test")
     ctl.stop("test")
-    ctl._apply_raw(ctl.session_id, 2, "", True, True, None)
+    ctl._apply_raw(ctl.session_id, 2, "", True, True, False)
     assert ctl.text == "Abas dobumi."
 
 

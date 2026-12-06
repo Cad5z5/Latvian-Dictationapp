@@ -107,7 +107,8 @@ def test_dictating_into_a_selection_in_the_window(win, app):
     c.setPosition(12, QTextCursor.KeepAnchor)
     win.editor.setTextCursor(c)
     win.ctl.start(source="test")
-    win.ctl._apply_raw(win.ctl.session_id, 1, "lauka laukumi.", True, False, [("lauka", 0.9), ("laukumi", 0.1)])
+    win.ctl._apply_raw(win.ctl.session_id, 1, "lauka laukumi.", True, False, True,
+                       [("lauka", 0.9), ("laukumi", 0.1)])
     win.ctl.stop("test")
     win.ctl._apply_raw(win.ctl.session_id, 2, "", True, True, None)
     app.processEvents()
