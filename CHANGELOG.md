@@ -3,9 +3,16 @@
 All notable changes are listed here. Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.1] - 2026-12-06
 
 ### Fixed
+- Quiet USB headsets (speech rms about 0.02, with a noise gate that outputs silence between sounds): about 70%
+  of the speech was never recognised, so after the first words nothing appeared. Soft speech sounds raised the
+  adaptive noise floor until the speech threshold was above the voice itself. The noise floor now rises slowly
+  and falls quickly, the threshold never exceeds 0.4x the speaking level, and the absolute minimum is 0.004.
+  Found from the diagnostics of a real test (55 s recorded, only 16 s recognised; 50 of 52 s in the new test).
+- The made-up-text filter dropped a real short phrase; it now needs 4+ words at over 6 words per second.
+- The window title shows the version, so an old installation is easy to spot.
 - Windows, GTX 1660 Ti + 4-core PC: after the first words, text stopped appearing and "Apstrādā…" stayed on
   for minutes. Recognition fell further and further behind the speech: live previews used the full, slow
   decoding (beam 5 with retries) on every growing phrase, and the engine ran at below-normal priority next to

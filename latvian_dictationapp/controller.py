@@ -28,9 +28,9 @@ log = logging.getLogger(__name__)
 
 def implausible(raw: str, seconds: float) -> bool:
     """Whisper invents whole sentences from a click or a breath. Nobody says five words in under
-    a second: on short chunks, more than ~4 words per second means made-up text."""
+    a second: on short chunks, more than ~6 words per second means made-up text."""
     words = len(raw.split())
-    return seconds < 2.0 and words >= 3 and words / max(seconds, 0.1) > 4.0
+    return seconds < 2.0 and words >= 4 and words / max(seconds, 0.1) > 6.0
 
 
 @dataclass

@@ -43,7 +43,7 @@ class MainWindow(QMainWindow):
         self.s = ctl.settings
         self._quitting = False
         self._tray_hint_shown = False
-        self.setWindowTitle(APP_NAME)
+        self.setWindowTitle(f"{APP_NAME} {__version__}")
         self.setWindowIcon(mic_icon())
         self.resize(820, 560)
 
