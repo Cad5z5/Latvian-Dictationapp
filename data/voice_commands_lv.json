@@ -1,0 +1,28 @@
+{
+  "_comment": "Spoken command -> what is inserted. Matching ignores case and punctuation. Special actions start with @.",
+  "punctuation": {
+    "punkts": ".",
+    "komats": ",",
+    "jautājuma zīme": "?",
+    "izsaukuma zīme": "!",
+    "kols": ":",
+    "semikols": ";",
+    "domuzīme": " – ",
+    "defise": "-",
+    "slīpsvītra": "/",
+    "atvērt iekavas": "(",
+    "aizvērt iekavas": ")",
+    "atvērt pēdiņas": "\"",
+    "aizvērt pēdiņas": "\"",
+    "jauna rindiņa": "\n",
+    "jaunā rindiņa": "\n",
+    "jauna rinda": "\n",
+    "jauna rindkopa": "\n\n",
+    "jaunā rindkopa": "\n\n"
+  },
+  "actions": {
+    "dzēst pēdējo vārdu": "@delete_last_word",
+    "dzēst pēdējo teikumu": "@delete_last_sentence",
+    "atsaukt": "@undo_last"
+  }
+}
