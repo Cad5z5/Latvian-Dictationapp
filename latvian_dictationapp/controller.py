@@ -168,6 +168,9 @@ class Controller(QObject):
         """One short recognition right after loading: the first request on a GPU is slow (kernels are
         prepared), and its time shows whether this PC is fast enough to show words while speaking."""
         assert self.engine is not None
+        if not self.engine.device.startswith("GPU"):
+            self._preview_ok = False  # on the CPU a pass takes seconds; no previews, no need to measure
+            return
         import numpy as np
         t = np.arange(16000 * 3) / 16000
         pcm = (0.02 * np.sin(2 * np.pi * 200 * t) * 32767).astype("<i2").tobytes()
