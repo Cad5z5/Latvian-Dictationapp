@@ -5,6 +5,11 @@ saved every couple of seconds, and each audio chunk is written to disk before
 it is sent to the engine. If the app or PC crashes, the next start finds the
 unfinished session, restores the text and re-transcribes chunks that never got
 a result. Audio files are deleted as soon as the session finishes normally.
+
+Finished texts go to the "recent dictations" list (the last few, see
+Settings.recent_keep) and are deleted after Settings.recent_max_days. The doctor
+can "save" (pin) one so it is kept until deleted. Everything stays in this one
+local file; deleted rows are overwritten (SQLite secure_delete).
 """
 from __future__ import annotations
 
@@ -36,9 +41,18 @@ CREATE TABLE IF NOT EXISTS chunks (
 CREATE TABLE IF NOT EXISTS history (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     finished REAL NOT NULL,
-    text TEXT NOT NULL
+    text TEXT NOT NULL,
+    pinned INTEGER NOT NULL DEFAULT 0
 );
 """
+
+
+@dataclass
+class HistoryItem:
+    id: int
+    finished: float
+    text: str
+    pinned: bool = False
 
 
 @dataclass
@@ -50,16 +64,23 @@ class Unfinished:
 
 
 class Journal:
-    def __init__(self, db_path: Path, audio_dir: Path, keep_audio: bool = True, history_limit: int = 50):
+    def __init__(self, db_path: Path, audio_dir: Path, keep_audio: bool = True, history_limit: int = 5,
+                 max_days: int = 0):
         self.db_path = Path(db_path)
         self.audio_dir = Path(audio_dir)
         self.keep_audio = keep_audio
-        self.history_limit = history_limit
+        self.history_limit = history_limit  # recent (not saved) dictations kept
+        self.max_days = max_days            # recent dictations older than this are deleted; 0 = never
         self._lock = threading.Lock()
         self._db = sqlite3.connect(str(self.db_path), check_same_thread=False, isolation_level=None)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA synchronous=NORMAL")
+        self._db.execute("PRAGMA secure_delete=ON")  # deleted patient text is overwritten in the file
         self._db.executescript(SCHEMA)
+        cols = {r[1] for r in self._db.execute("PRAGMA table_info(history)")}
+        if "pinned" not in cols:  # database from 0.1.x
+            self._db.execute("ALTER TABLE history ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0")
+        self.trim()
 
     def close(self) -> None:
         with self._lock:
@@ -102,8 +123,7 @@ class Journal:
         shutil.rmtree(self.audio_dir / str(session_id), ignore_errors=True)
         if text.strip():
             self._x("INSERT INTO history(finished, text) VALUES (?,?)", (time.time(), text))
-            self._x("DELETE FROM history WHERE id NOT IN (SELECT id FROM history ORDER BY id DESC LIMIT ?)",
-                    (self.history_limit,))
+        self.trim()
         self._x("DELETE FROM sessions WHERE state='done' AND id<>?", (session_id,))
 
     def discard(self, session_id: int) -> None:
@@ -124,9 +144,37 @@ class Journal:
                 self.discard(sid)
         return out
 
+    # ------------------------------------------------------------- recent / saved dictations
+    def trim(self) -> None:
+        """Apply the keep-count and the age limit to recent (not saved) dictations."""
+        if self.max_days > 0:
+            self._x("DELETE FROM history WHERE pinned=0 AND finished<?", (time.time() - self.max_days * 86400,))
+        self._x("DELETE FROM history WHERE pinned=0 AND id NOT IN "
+                "(SELECT id FROM history WHERE pinned=0 ORDER BY id DESC LIMIT ?)", (max(0, self.history_limit),))
+
     def history(self, limit: int = 20) -> list[tuple[float, str]]:
         return [(t, s) for t, s in self._x(
             "SELECT finished, text FROM history ORDER BY id DESC LIMIT ?", (limit,)).fetchall()]
 
+    def items(self, pinned: bool) -> list[HistoryItem]:
+        """Recent (pinned=False) or saved (pinned=True) dictations, newest first."""
+        rows = self._x("SELECT id, finished, text, pinned FROM history WHERE pinned=? ORDER BY id DESC",
+                       (1 if pinned else 0,)).fetchall()
+        return [HistoryItem(i, f, t, bool(p)) for i, f, t, p in rows]
+
+    def get(self, item_id: int) -> HistoryItem | None:
+        r = self._x("SELECT id, finished, text, pinned FROM history WHERE id=?", (item_id,)).fetchone()
+        return HistoryItem(r[0], r[1], r[2], bool(r[3])) if r else None
+
+    def set_pinned(self, item_id: int, pinned: bool) -> None:
+        self._x("UPDATE history SET pinned=? WHERE id=?", (1 if pinned else 0, item_id))
+        self.trim()
+
+    def delete_item(self, item_id: int) -> None:
+        self._x("DELETE FROM history WHERE id=?", (item_id,))
+
     def clear_history(self) -> None:
+        """Delete every recent and saved dictation."""
         self._x("DELETE FROM history")
+        with self._lock:
+            self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")

@@ -23,6 +23,7 @@ import urllib.request
 import uuid
 import wave
 from collections import deque
+from dataclasses import dataclass, field
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -32,6 +33,13 @@ SAMPLE_RATE = 16000
 
 class EngineError(RuntimeError):
     pass
+
+
+@dataclass
+class Transcript:
+    text: str
+    # (word, probability 0..1) as the model produced them; empty if the server sent no token data
+    words: list[tuple[str, float]] = field(default_factory=list)
 
 
 def _free_port() -> int:
@@ -254,11 +262,16 @@ class WhisperServerEngine:
                 p.kill()
 
     # ---------------------------------------------------------------- inference
-    def transcribe(self, pcm16: bytes, prompt: str = "", timeout: float | None = None, *,
-                   beam_size: int | None = None, fallback: bool = True, restart_on_timeout: bool = True) -> str:
-        """Recognise 16 kHz mono PCM. `beam_size=1, fallback=False` is the fast mode (one pass, no
-        retries at higher temperatures). The timeout grows with the audio length. If the engine does
-        not answer in time it is stuck: it is restarted and the audio is tried once more in fast mode."""
+    def transcribe(self, pcm16: bytes, prompt: str = "", timeout: float | None = None, **kw) -> str:
+        return self.transcribe_detailed(pcm16, prompt, timeout, **kw).text
+
+    def transcribe_detailed(self, pcm16: bytes, prompt: str = "", timeout: float | None = None, *,
+                            beam_size: int | None = None, fallback: bool = True,
+                            restart_on_timeout: bool = True) -> Transcript:
+        """Recognise 16 kHz mono PCM: text plus per-word probabilities (confidence highlighting).
+        `beam_size=1, fallback=False` is the fast mode (one pass, no retries at higher temperatures).
+        The timeout grows with the audio length. If the engine does not answer in time it is stuck:
+        it is restarted and the audio is tried once more in fast mode."""
         seconds = len(pcm16) / 32000
         if timeout is None:
             timeout = max(45.0, 6.0 * seconds)
@@ -293,9 +306,12 @@ class WhisperServerEngine:
                     log.warning("engine crashed during request; restarting: %s", self.last_log(8))
             raise EngineError("unreachable")
 
-    def _request(self, pcm16: bytes, prompt: str, timeout: float, beam: int, fallback: bool) -> str:
-        fields = {"language": self.language, "response_format": "json", "temperature": "0.0",
-                  "temperature_inc": "0.2" if fallback else "0.0", "no_timestamps": "true",
+    def _request(self, pcm16: bytes, prompt: str, timeout: float, beam: int, fallback: bool) -> Transcript:
+        # verbose_json = the same text as "json" plus every token with its probability.
+        # no_language_probabilities: without it the server runs an extra language-detection pass
+        # (a second encoder run) for every request.
+        fields = {"language": self.language, "response_format": "verbose_json", "no_language_probabilities": "true",
+                  "temperature": "0.0", "temperature_inc": "0.2" if fallback else "0.0", "no_timestamps": "true",
                   "beam_size": str(beam)}
         if prompt:
             fields["prompt"] = prompt
@@ -304,11 +320,19 @@ class WhisperServerEngine:
                                      headers={"Content-Type": ctype}, method="POST")
         with urllib.request.urlopen(req, timeout=timeout) as r:
             data = json.loads(r.read().decode("utf-8", errors="replace"))
-        if "error" in data:
-            raise EngineError(str(data["error"]))
-        return str(data.get("text", "")).strip()
+        return parse_response(data)
 
 
+def parse_response(data: dict) -> Transcript:
+    if "error" in data:
+        raise EngineError(str(data["error"]))
+    from latvian_dictationapp.confidence import words_from_response
+    try:
+        words = words_from_response(data)
+    except (TypeError, AttributeError, ValueError):
+        log.warning("could not read token probabilities", exc_info=True)
+        words = []
+    return Transcript(str(data.get("text", "")).strip(), words)
 
 
 def gpu_status() -> str:

@@ -7,8 +7,8 @@ Latvian-Dictationapp is an offline dictation program.
 - **No network use.** The app does not connect to the internet: no accounts, no analytics, no telemetry, no
   update checks, no advertising. The only network connection is between the app and its own speech engine
   on the same computer (address 127.0.0.1).
-- **Data stored on your computer.** Settings, your personal word lists and corrections, the last 50 dictated
-  texts, and short audio pieces that are waiting to be recognized are stored in your user profile
+- **Data stored on your computer.** Settings, your personal word lists and corrections, recent dictated texts (by
+  default the last 5, deleted automatically after 7 days) and any you chose to keep, and short audio pieces that are waiting to be recognized are stored in your user profile
   (`%APPDATA%\Latvian-Dictationapp` on Windows). Audio pieces are deleted as soon as they are recognized.
   The most recent recording is also kept **in memory only** (never on disk) until the app closes, so that
   *Palīdzība → Saglabāt diagnostiku* can save it into a file on your desktop when you ask for it. Turn this off

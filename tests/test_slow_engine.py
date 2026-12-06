@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from latvian_dictationapp.engine import EngineError, WhisperServerEngine
+from latvian_dictationapp.engine import EngineError, Transcript, WhisperServerEngine
 
 
 class SlowEngine:
@@ -20,6 +20,9 @@ class SlowEngine:
         self.calls.append("fast" if fast else "full")
         time.sleep(self.fast if fast else self.slow)
         return f"vārds{len(self.calls)}"
+
+    def transcribe_detailed(self, *a, **kw):
+        return Transcript(self.transcribe(*a, **kw))
 
     def stop(self):
         pass
@@ -87,7 +90,7 @@ def test_stuck_engine_is_restarted_and_retried_fast(tmp_path):
         calls.append((beam, fallback))
         if len(calls) == 1:
             raise TimeoutError("timed out")
-        return "teksts"
+        return Transcript("teksts")
 
     eng._request = request
     eng.stop = lambda: (events.append("stop"), setattr(eng, "proc", None))

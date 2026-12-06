@@ -9,15 +9,17 @@ from __future__ import annotations
 
 import logging
 import queue
+import re
 import threading
 import time
 import wave
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from latvian_dictationapp import APP_NAME, __version__, config
+from latvian_dictationapp import APP_NAME, __version__, confidence, config
 from latvian_dictationapp.audio import Chunk, Recorder, Segmenter, normalize_pcm16
 from latvian_dictationapp.engine import EngineError, WhisperServerEngine
 from latvian_dictationapp.journal import Journal, Unfinished
@@ -31,6 +33,34 @@ def implausible(raw: str, seconds: float) -> bool:
     a second: on short chunks, more than ~6 words per second means made-up text."""
     words = len(raw.split())
     return seconds < 2.0 and words >= 4 and words / max(seconds, 0.1) > 6.0
+
+
+def join_tail(body: str, suffix: str) -> tuple[str, int]:
+    """Join dictated text `body` to the text after the insertion point.
+
+    Returns the joined text and the position right after the dictated part (the new cursor).
+    Whisper ends every utterance with a full stop; when the text after the cursor continues the
+    sentence (a lower-case word or a comma), that full stop is dropped.
+    """
+    if not suffix:
+        return body, len(body)
+    nxt = suffix.lstrip(" ")
+    b = body
+    if nxt[:1].islower() or nxt[:1] in (",", ".", ";", ":", "?", "!", ")"):
+        t = b.rstrip(" ")
+        if t.endswith(".") and not t.endswith(".."):
+            b = t[:-1]
+    if not b:
+        return nxt, 0
+    if b.endswith((" ", "\n")) or nxt.startswith("\n"):
+        b = b.rstrip(" ") if nxt.startswith("\n") else b
+        return b + nxt, len(b)
+    if nxt[:1] in (",", ".", ";", ":", "?", "!", ")", ""):
+        return b + nxt, len(b)
+    return b + " " + nxt, len(b)
+
+
+_EDGE_PUNCT = re.compile(r"^[\s.,;:?!]+|[\s.,;:?!]+$")
 
 
 @dataclass
@@ -47,10 +77,13 @@ class Controller(QObject):
     recording_changed = Signal(bool)
     text_changed = Signal(str)              # full editor text
     busy_changed = Signal(int)              # chunks waiting for recognition
-    level = Signal(float)
+    level = Signal(float, float, bool, float)  # loudest frame RMS, peak, voice detected, noise (level meter)
     error = Signal(str)
     session_done = Signal(str, bool)        # text added in this session, external (hotkey) session
-    _raw_ready = Signal(int, int, str, bool, bool, bool)  # session, seq, raw, ok, final, had audio
+    marks_added = Signal(list)              # [(start, end, level)] confidence tints in the current text
+    correction_offer = Signal(str, str)     # replaced text, dictated replacement ("Remember this?")
+    history_changed = Signal()              # recent/saved dictations changed
+    _raw_ready = Signal(int, int, str, bool, bool, bool, object)  # session, seq, raw, ok, final, had audio, words
     _partial_ready = Signal(int, int, str)          # session, seq, raw of the chunk still being spoken
 
     def __init__(self, settings: config.Settings) -> None:
@@ -64,7 +97,8 @@ class Controller(QObject):
         self._engine_thread: threading.Thread | None = None
         self._engine_requests: queue.Queue[bool] = queue.Queue()
         ud = config.user_dir()
-        self.journal = Journal(ud / "journal.sqlite3", ud / "recovery", keep_audio=settings.keep_audio_until_done)
+        self.journal = Journal(ud / "journal.sqlite3", ud / "recovery", keep_audio=settings.keep_audio_until_done,
+                               history_limit=settings.recent_keep, max_days=settings.recent_max_days)
         self.vocab_path = config.user_file("medical_terms_lv.txt")
         self.corr_path = config.user_file("corrections_lv.txt")
         self.cmd_path = config.user_file("voice_commands_lv.json")
@@ -75,6 +109,11 @@ class Controller(QObject):
         self._prefix = ""         # editor text that is not part of the session text
         self._session_text = ""   # text the processor appends to
         self._session_start = ""  # session text when recording started
+        self._suffix = ""         # editor text after the insertion point (dictating mid-text)
+        self._replacing = ""      # selected text that the dictation replaces
+        self.cursor = 0           # where the editor cursor belongs after the last dictated update
+        # set by the window: returns the editor selection (start, end); start == end = plain cursor
+        self.selection_provider: Callable[[], tuple[int, int]] | None = None
         self.session_id: int | None = None
         self.external = False     # started by hotkey while another app was focused
         self.recording = False
@@ -88,7 +127,8 @@ class Controller(QObject):
         self._done_seq = 0                  # highest chunk whose final text is in the editor
         self._shown = ""                    # editor text including the live preview
         self.recorder = Recorder(self.segmenter, settings.input_device or None,
-                                 keep_last=settings.save_last_recording, auto_gain=settings.auto_gain)
+                                 keep_last=settings.save_last_recording, auto_gain=settings.auto_gain,
+                                 noise_filter=settings.noise_filter)
         self._chunk_log: list[str] = []     # chunk lengths and raw text of the last recording
         self._jobs: queue.Queue[_Job | None] = queue.Queue()
         self._worker = threading.Thread(target=self._work, daemon=True, name="transcriber")
@@ -103,7 +143,8 @@ class Controller(QObject):
         self._dirty = False
         self._level_timer = QTimer(self)
         self._level_timer.setInterval(60)
-        self._level_timer.timeout.connect(lambda: self.level.emit(self.segmenter.level if self.recording else 0.0))
+        self._level_timer.timeout.connect(
+            lambda: self.level.emit(*self.segmenter.take_meter()) if self.recording else None)
         self._level_timer.start()
 
     # ---------------------------------------------------------------- rules
@@ -224,13 +265,19 @@ class Controller(QObject):
         log.info("recording start (%s), device=%r", source or "app", self.settings.input_device or "default")
         self._behind_warned = False
         self.external = external
+        self._suffix = self._replacing = ""
         if external:
             # hotkey dictation into another app: a fresh text, shown below the editor content
             self._prefix = self.text + ("\n\n" if self.text.strip() else "")
             self._session_text = ""
         else:
             self._prefix = ""
-            self._session_text = self.text
+            sel = self.selection_provider() if self.selection_provider else (len(self.text), len(self.text))
+            a, b = sorted(max(0, min(len(self.text), x)) for x in sel)
+            # dictate at the cursor; a selection is replaced by what is said
+            self._session_text = self.text[:a]
+            self._replacing = self.text[a:b]
+            self._suffix = self.text[b:]
         self._session_start = self._session_text
         self.proc.reset_history()
         if self.session_id is None:
@@ -311,7 +358,7 @@ class Controller(QObject):
             if job is None:
                 return
             if not job.pcm16:
-                self._raw_ready.emit(job.session, job.seq, "", True, job.final, False)
+                self._raw_ready.emit(job.session, job.seq, "", True, job.final, False, None)
                 continue
             while not self.engine_ready:
                 time.sleep(0.2)  # recorded before the model finished loading
@@ -322,16 +369,18 @@ class Controller(QObject):
             fast = waiting >= 1  # the next chunk is already here: catch up
             prompt = build_prompt(self.vocab, context=self._session_text)
             t0 = time.monotonic()
+            words: list = []
             try:
                 assert self.engine is not None
                 if fast:
-                    raw = self.engine.transcribe(job.pcm16, prompt, beam_size=1, fallback=False)
+                    tr = self.engine.transcribe_detailed(job.pcm16, prompt, beam_size=1, fallback=False)
                 else:
-                    raw = self.engine.transcribe(job.pcm16, prompt)
-                ok = True
+                    tr = self.engine.transcribe_detailed(job.pcm16, prompt)
+                raw, words, ok = tr.text, tr.words, True
                 if implausible(raw, seconds):
-                    log.info("chunk %d: dropped %r (too many words for %.1f s of audio)", job.seq, raw, seconds)
-                    raw = ""
+                    log.info("chunk %d: dropped %d words (too many for %.1f s of audio)",
+                             job.seq, len(raw.split()), seconds)
+                    raw, words = "", []
             except (EngineError, AssertionError) as e:
                 log.exception("transcription failed")
                 self.error.emit(f"Atpazīšanas kļūda: {e}")
@@ -341,7 +390,7 @@ class Controller(QObject):
                      " (fast mode)" if fast else "", waiting, len(raw))
             if took > max(5.0, seconds) or waiting >= 2:
                 self._too_slow(took, seconds, waiting)
-            self._raw_ready.emit(job.session, job.seq, raw, ok, job.final, True)
+            self._raw_ready.emit(job.session, job.seq, raw, ok, job.final, True, words)
 
     def _too_slow(self, took: float, seconds: float, waiting: int) -> None:
         if self._preview_ok:
@@ -359,11 +408,19 @@ class Controller(QObject):
         if not self.recording or seq <= self._done_seq or not raw.strip():
             return
         preview = self.proc.preview(raw, self._session_text, capitalize_start=self.settings.capitalize_start)
-        self._shown = self._prefix + preview
+        self._shown, self.cursor = self._compose(preview)
         self.text_changed.emit(self._shown)
 
+    def _compose(self, body: str) -> tuple[str, int]:
+        """Whole editor text for session text `body`, and the cursor position after the dictated part."""
+        if body == self._session_start:  # nothing dictated yet: the text stays exactly as it was
+            pos = len(self._prefix) + len(body) + len(self._replacing)
+            return self._prefix + body + self._replacing + self._suffix, pos
+        joined, pos = join_tail(body, self._suffix)
+        return self._prefix + joined, len(self._prefix) + pos
+
     def _apply_raw(self, session: int, seq: int, raw: str, ok: bool, final: bool,
-                   had_audio: bool | None = None) -> None:  # GUI thread
+                   had_audio: bool | None = None, words: list | None = None) -> None:  # GUI thread
         if raw is not None and seq < 90000:
             self._done_seq = max(self._done_seq, seq)
         if had_audio if had_audio is not None else (raw or not final):
@@ -375,13 +432,27 @@ class Controller(QObject):
             self._chunk_log.append(f"text  {seq}: {raw!r}")
         if raw:
             log.debug("raw: %s", raw)
-            self._session_text = self.proc.apply(raw, self._session_text,
-                                                 capitalize_start=self.settings.capitalize_start)
-            self._set_text(self._prefix + self._session_text)
+            old = self._session_text
+            self._session_text = self.proc.apply(raw, old, capitalize_start=self.settings.capitalize_start)
+            text, self.cursor = self._compose(self._session_text)
+            self._set_text(text)
+            if words:
+                # the newly added part of the session text, from the first changed character
+                new = self._session_text
+                k = next((i for i, (x, y) in enumerate(zip(old, new)) if x != y), min(len(old), len(new)))
+                start = len(self._prefix) + k
+                end = min(len(self._prefix) + len(new), self.cursor)
+                s = self.settings
+                tints = confidence.marks(text, start, end, words, s.confidence_low, s.confidence_bad)
+                if tints:
+                    self.marks_added.emit(tints)
         elif self._shown and self._shown != self.text:
             self._set_text(self.text)  # a preview of audio that held no words: take it back
         if final and not self.recording:
             added = self._session_text.removeprefix(self._session_start)
+            if self._replacing.strip() and added.strip() and not self.external:
+                self.correction_offer.emit(_EDGE_PUNCT.sub("", self._replacing), _EDGE_PUNCT.sub("", added))
+            self._replacing = ""
             self.session_done.emit(added.strip(), self.external)
             self.external = False
 
@@ -398,6 +469,7 @@ class Controller(QObject):
         self.segmenter.on_partial = self._on_partial if s.live_preview else None
         self.segmenter.short_after_frames = int((5.0 if s.short_pauses else 1e9) * 1000 / 30)
         self.recorder.keep_last = s.save_last_recording
+        self.recorder.noise_filter = s.noise_filter
         from latvian_dictationapp.audio import AutoGain
         if s.auto_gain and self.recorder.agc is None:
             self.recorder.agc = AutoGain()
@@ -430,16 +502,21 @@ class Controller(QObject):
         return dest
 
     # ---------------------------------------------------------------- editor
-    def user_edited(self, text: str) -> None:
-        """The user typed in the editor."""
+    def user_edited(self, text: str, cursor: int | None = None) -> None:
+        """The user typed in the editor (cursor = editor cursor position, if known)."""
         if text == self.text or text == self._shown:
             return
         self.text = text
         self._dirty = True
         if not self.recording or not self.external:
             self._prefix = ""
-            self._session_text = text
-            self._session_start = text if not self.recording else self._session_start
+            if self.recording and cursor is not None and 0 <= cursor <= len(text):
+                # typing while dictating: dictation continues where the user is typing
+                self._session_text, self._suffix = text[:cursor], text[cursor:]
+            else:
+                self._session_text, self._suffix = text, ""
+            self._replacing = ""
+            self._session_start = self._session_text if not self.recording else self._session_start
         if self.session_id is None and text.strip():
             self.session_id = self.journal.start_session(text)
 
@@ -447,8 +524,10 @@ class Controller(QObject):
         if self.session_id is not None:
             self.journal.finish(self.session_id, self.text)
             self.session_id = None
-        self._prefix = self._session_text = self._session_start = ""
+            self.history_changed.emit()
+        self._prefix = self._session_text = self._session_start = self._suffix = self._replacing = ""
         self.proc.reset_history()
+        self.cursor = 0
         self._set_text("")
 
     def _save(self) -> None:
@@ -462,8 +541,9 @@ class Controller(QObject):
 
     def recover(self, item: Unfinished) -> None:
         self.session_id = item.id
-        self._prefix = ""
+        self._prefix = self._suffix = self._replacing = ""
         self._session_text = self._session_start = item.text
+        self.cursor = len(item.text)
         self._set_text(item.text)
         for i, path in enumerate(item.pending_audio):
             try:
@@ -479,4 +559,32 @@ class Controller(QObject):
         self.busy_changed.emit(self._pending)
 
     def discard(self, item: Unfinished) -> None:
-        self.journal.discard(item.id)
+        """Recovery declined: keep the text in the recent dictations, drop the audio."""
+        self.journal.finish(item.id, item.text)
+        self.history_changed.emit()
+
+    # ---------------------------------------------------------------- recent dictations
+
+    def open_item(self, item_id: int) -> bool:
+        """Continue a recent or saved dictation. The current text goes to the recent list first.
+        A recent one leaves the list while it is open (it returns when finished); a saved one stays saved."""
+        item = self.journal.get(item_id)
+        if item is None:
+            return False
+        if self.recording:
+            self.stop("open recent")
+        self.clear()
+        if not item.pinned:
+            self.journal.delete_item(item.id)
+        self._session_text = self._session_start = item.text
+        self.cursor = len(item.text)
+        self.session_id = self.journal.start_session(item.text)
+        self._set_text(item.text)
+        self.history_changed.emit()
+        return True
+
+    def apply_history_settings(self) -> None:
+        self.journal.history_limit = self.settings.recent_keep
+        self.journal.max_days = self.settings.recent_max_days
+        self.journal.trim()
+        self.history_changed.emit()

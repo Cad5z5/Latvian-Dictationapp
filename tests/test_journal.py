@@ -42,3 +42,36 @@ def test_auto_threads(monkeypatch):
     assert config.auto_threads(0) == 4
     monkeypatch.setattr(config.os, "cpu_count", lambda: 16)
     assert config.auto_threads(0) == 8
+
+
+def test_recent_keep_count_saved_items_and_age(tmp_path, monkeypatch):
+    import time as _time
+
+    from latvian_dictationapp import journal as jmod
+    j = Journal(tmp_path / "j.sqlite3", tmp_path / "audio", history_limit=2, max_days=7)
+    for t in ("A", "B", "C"):
+        j.finish(j.start_session(""), t)
+    assert [i.text for i in j.items(pinned=False)] == ["C", "B"]
+    j.set_pinned(j.items(pinned=False)[1].id, True)        # save "B"
+    j.finish(j.start_session(""), "D")
+    j.finish(j.start_session(""), "E")
+    assert [i.text for i in j.items(pinned=False)] == ["E", "D"]
+    assert [i.text for i in j.items(pinned=True)] == ["B"]
+    # 8 days later the recent ones are gone, the saved one stays
+    now = _time.time()
+    monkeypatch.setattr(jmod.time, "time", lambda: now + 8 * 86400)
+    j.trim()
+    assert j.items(pinned=False) == [] and [i.text for i in j.items(pinned=True)] == ["B"]
+    j.clear_history()
+    assert j.items(pinned=True) == []
+
+
+def test_old_database_is_upgraded(tmp_path):
+    import sqlite3
+    db = sqlite3.connect(tmp_path / "j.sqlite3")
+    db.executescript("CREATE TABLE history (id INTEGER PRIMARY KEY AUTOINCREMENT, finished REAL NOT NULL, "
+                     "text TEXT NOT NULL); INSERT INTO history(finished, text) VALUES (1e9, 'vecs');")
+    db.commit()
+    db.close()
+    j = Journal(tmp_path / "j.sqlite3", tmp_path / "audio", history_limit=5)
+    assert [(i.text, i.pinned) for i in j.items(pinned=False)] == [("vecs", False)]
